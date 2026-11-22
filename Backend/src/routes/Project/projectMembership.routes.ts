@@ -5,7 +5,7 @@ import {
     rejectJoinRequestController,
     rejectInvitationController,
     projectMemberController
-} from "../../controllers/Project/projectMembership.controller.js"; 
+} from "../../controllers/Project/Membership/projectMembership.controller.js"; 
 
 const router = Router();
 

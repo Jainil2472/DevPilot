@@ -1,7 +1,7 @@
 import {User,verificationToken} from '../../models/user.model.js'
 import bcrypt from 'bcrypt'
 import {z} from 'zod';
-import {signupValidator, loginValidator, resendEmailValidator} from '../../validators/Auth/auth.validators.js'
+import {signupValidator, loginValidator, resendEmailValidator, checkUsernameValidator} from '../../validators/Auth/auth.validators.js'
 import crypto from 'node:crypto';
 import { verificationMail } from './email.service.js';
 import jwt from "jsonwebtoken";
@@ -82,7 +82,14 @@ export async function loginService(input: z.infer<typeof loginValidator>) {
     
     const jwtToken = jwt.sign(payload, JWT_SECRET, {algorithm: "HS256", expiresIn: '1d'});
         
-    return jwtToken;
+    return {
+        token: jwtToken,
+        user: {
+            _id: isEmailExsist._id,
+            username: isEmailExsist.username,
+            email: isEmailExsist.email,
+        },
+    };
 }
 
 export async function resendEmailVerification(input: z.infer<typeof resendEmailValidator>) {
@@ -124,4 +131,31 @@ export async function resendEmailVerification(input: z.infer<typeof resendEmailV
     } catch (error) {
         throw new AppError(500, "Failed to send verification email.", "VERIFICATION_EMAIL_SEND_FAILED");
     }
+}
+
+
+export async function getMeService(userId: string) {
+
+    const user = await User.findById(userId)
+        .select("_id username email isEmailVerified status")
+        .lean();
+    if (!user) {
+        throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+    }
+    return user;
+}
+
+export async function checkUsernameAvailability(
+    input: z.infer<typeof checkUsernameValidator>
+) {
+    const { username } = input;
+
+    const existingUser = await User.findOne({ username })
+        .select("_id")
+        .lean();
+
+    return {
+        username,
+        available: !existingUser,
+    };
 }

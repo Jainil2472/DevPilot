@@ -40,7 +40,7 @@ const RedirectToNotFound: React.FC = () => {
 
 const AppRoutes: React.FC = () => {
   // Replace with your real AuthContext / JWT state
-  const isAuthenticated = true;
+  const isAuthenticated = false;
 
   return (
     <BrowserRouter>

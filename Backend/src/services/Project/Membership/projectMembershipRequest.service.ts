@@ -340,3 +340,59 @@ export async function getIncomingInvitations(
         },
     };
 }
+
+
+
+export async function getProjectJoinRequests(
+    projectId: string,
+    ownerId: string,
+    query: z.infer<typeof requestQueryValidator>
+) {
+    const project = await Project.findOne({
+        _id: projectId,
+        deletedAt: null,
+    });
+
+
+    if (!project) {
+        throw new AppError(404, "Project not found.", "PROJECT_NOT_FOUND");
+    }
+
+    if (project.ownerId.toString() !== ownerId) {
+        throw new AppError(
+            403,
+            "Only the project owner can view join requests for this project.",
+            "FORBIDDEN"
+        );
+    }
+
+    const { page, limit, status } = query;
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, unknown> = {
+        projectId,
+        type: "JOIN_REQUEST",
+    };
+    if (status) filter.status = status;
+
+    const requests = await ProjectJoinRequest.find(filter)
+        .populate("userId", "username email")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean();
+    const totalRequests = await ProjectJoinRequest.countDocuments(filter);
+    const totalPages = Math.ceil(totalRequests / limit);
+
+    return {
+        requests,
+        pagination: {
+            currentPage: page,
+            limit,
+            totalRequests,
+            totalPages,
+            hasNextPage: page < totalPages,
+            hasPreviousPage: page > 1,
+        },
+    };
+}

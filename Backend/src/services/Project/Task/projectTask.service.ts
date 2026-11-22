@@ -136,6 +136,19 @@ export async function updateTask(
         throw new AppError(403, "You do not have permission to update this task.", "FORBIDDEN");
     }
 
+    // If assigning to a non-null user, ensure they are an active member of this project
+    if (input.assigneeId) {
+        const assigneeMembership = await ProjectMembership.findOne({
+            projectId,
+            userId: input.assigneeId,
+            status: "ACTIVE",
+        });
+
+        if (!assigneeMembership) {
+            throw new AppError(400, "Assignee must be an active member of this project.", "INVALID_ASSIGNEE");
+        }
+    }
+
     const updatePayload: any = { ...input };
 
     const updatedTask = await Task.findOneAndUpdate(
@@ -175,23 +188,29 @@ export async function deleteTask(projectId: string, taskId: string, userId: stri
     return { message: "Task deleted successfully" };
 }
 
+
+
 export async function getMyProjectTasks(
     projectId: string,
     userId: string,
     query: z.infer<typeof taskQueryValidator>
 ) {
     // Verify project exists and user has access
-    await verifyProjectMembership(projectId, userId);
+    const membership = await verifyProjectMembership(projectId, userId);
+
+    if (!membership) {
+        throw new AppError(403, "You must be an active project member to view your assigned tasks.", "FORBIDDEN");
+    }
 
     const { page, limit, status, priority } = query;
     const skip = (page - 1) * limit;
 
     // Filter strictly by projectId AND the logged-in user's ID
-    const filter: Record<string, unknown> = { 
-        projectId, 
-        assigneeId: userId 
+    const filter: Record<string, unknown> = {
+        projectId,
+        assigneeId: userId,
     };
-    
+
     if (status) filter.status = status;
     if (priority) filter.priority = priority;
 

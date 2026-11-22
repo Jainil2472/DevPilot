@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import * as projectMembershipService from "../../../services/Project/Membership/projectMembership.service.js"; // Adjust path as needed
+import * as projectMembershipService from "../../../services/Project/Membership/projectMembership.service.js"; 
 import { AppError } from "../../../utils/AppError.js";
 import { projectMemberValidator, projectRequestParamsSchema, rejectValidator } from "../../../validators/Project/Membership/projectMembership.validators.js";
 
@@ -33,7 +33,7 @@ export async function acceptInvitationController(req: Request, res: Response, ne
         const userId = res.locals.userId; 
         
         if ( typeof userId !== "string") {
-            throw new AppError(400, "Unauthorized", "UNAUTHORIZED");
+            throw new AppError(401, "Unauthorized", "UNAUTHORIZED");
         }
         const validateData =  projectRequestParamsSchema.parse({ params: { projectId, requestId }})
 

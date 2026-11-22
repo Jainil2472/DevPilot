@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
-import { createProjectValidator, paginationValidation, updateProjectValidator } from "../../validators/Project/project.validators.js";
-import { createProject, deleteProject, updateProject, userProjectList } from "../../services/Project/project.service.js";
+import { createProjectValidator, paginationValidation, projectParamValidator, updateProjectValidator } from "../../validators/Project/project.validators.js";
+import { createProject, deleteProject, getProjectById, updateProject, userProjectList } from "../../services/Project/project.service.js";
 import mongoose from "mongoose";
 import { AppError } from "../../utils/AppError.js"; 
 
@@ -22,6 +22,23 @@ export const projectCreateController: RequestHandler = async (req, res, next) =>
         next(error);
     }
 }
+
+
+export const getProjectByIdController: RequestHandler = async (req, res, next) => {
+
+    try {
+        const userId = res.locals.userId;
+        const { projectId } = projectParamValidator.parse(req.params);
+        const project = await getProjectById(projectId, userId);
+
+        return res.status(200).json({
+            success: true,
+            data: project,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
 
 export const userProjectListContoller: RequestHandler = async (req, res, next) => {
     try {

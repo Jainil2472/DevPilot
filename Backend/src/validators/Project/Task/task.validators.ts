@@ -26,8 +26,17 @@ export const createTaskValidator = z.object({
     dueDate: z.coerce.date().optional().nullable().transform(val => val ? val : null),
 });
 
-export const updateTaskValidator = createTaskValidator
-    .partial()
+export const updateTaskValidator = z.object({
+    title: z.string().trim().min(1, "Task title is required").max(150).optional(),
+    description: z.string().trim().max(2000).optional(),
+    assigneeId: objectIdSchema.nullable().optional(),
+    status: z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"]).optional(),
+    priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+    dueDate: z.preprocess(
+        (val) => (val === "" || val === null || val === undefined ? null : val),
+        z.coerce.date().nullable()
+    ).optional(),
+})
     .strict()
     .refine((data) => Object.keys(data).length > 0, {
         message: "At least one field is required for update",

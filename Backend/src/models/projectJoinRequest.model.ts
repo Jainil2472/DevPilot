@@ -46,7 +46,7 @@ const projectRequestSchema = new mongoose.Schema({
 
 projectRequestSchema.index(
     {
-        projectId: 1, requesterId: 1
+        projectId: 1, userId: 1
     },
     {
         unique: true,

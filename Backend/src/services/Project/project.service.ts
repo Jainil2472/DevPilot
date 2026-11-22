@@ -5,6 +5,7 @@ import { AppError } from "../../utils/AppError.js";
 import { createOwnerMembership } from "./Membership/projectMembership.service.js";
 import { createOwner } from "../../validators/Project/Membership/projectMembership.validators.js";
 import mongoose from "mongoose";
+import { ProjectMembership } from "../../models/projectMembership.model.js";
 
 export async function createProject(input: z.infer<typeof createProjectValidator>, userId: string) {
     const { name, description, visibility, techStack } = input;
@@ -56,36 +57,65 @@ export async function createProject(input: z.infer<typeof createProjectValidator
 
     return project;
     } catch (error) {
-        await session.abortTransaction();
-        session.endSession();
         
         throw new AppError(500, "Failed to create project and membership records.", "TRANSACTION_FAILED");
+    }
+    finally{
+        await session.endSession()
     }
 
     
     
 }
+export async function userProjectList(userId: string, input: z.infer<typeof paginationValidation>) {
 
-export async function userProjectList(ownerId: string, input: z.infer<typeof paginationValidation>) {
-    const page = input.page;
-    const limit = input.limit;
+    const { page, limit } = input;
     const skip = (page - 1) * limit;
-    const filter = {
-        ownerId: ownerId,
-        deletedAt: null,
+
+    const memberships = await ProjectMembership.find({
+        userId,
+        status: "ACTIVE",
+    })
+        .select("projectId role")
+        .lean();
+
+    if (memberships.length === 0) {
+        return {
+            userProject: [],
+            pagination: {
+                currentPage: page,
+                limit,
+                totalProject: 0,
+                totalPage: 0,
+                hasNextPage: false,
+                hasPreviousPage: page > 1,
+            },
+        };
     }
-    const userProject = await Project.find(filter)
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit)
-    .lean();
 
+    const roleByProjectId = new Map<string, string>();
+    const projectIds = memberships.map((membership) => {
+        roleByProjectId.set(membership.projectId.toString(), membership.role);
+        return membership.projectId;
+    });
+
+    const filter = {
+        _id: { $in: projectIds },
+        deletedAt: null,
+    };
+
+    const projects = await Project.find(filter)
+        .populate("ownerId", "username email")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean();
+    const userProject = projects.map((project) => ({
+        ...project,
+        role: roleByProjectId.get(project._id.toString()) ?? null,
+    }));
     const totalProject = await Project.countDocuments(filter);
-
-    const totalPage = Math.ceil(
-        totalProject / limit
-    );
-
+    const totalPage = Math.ceil(totalProject / limit);
     return {
         userProject,
         pagination: {
@@ -95,7 +125,7 @@ export async function userProjectList(ownerId: string, input: z.infer<typeof pag
             totalPage,
             hasNextPage: page < totalPage,
             hasPreviousPage: page > 1,
-        }
+        },
     };
 }
 
@@ -161,4 +191,41 @@ export async function deleteProject(projectId: string, ownerId: string) {
     }
     
     return deletedProject;
+}
+
+
+
+
+export async function getProjectById(projectId: string, userId: string) {
+
+    const project = await Project.findOne({
+        _id: projectId,
+        deletedAt: null,
+    })
+        .populate("ownerId", "username email")
+        .lean();
+
+    if (!project) {
+        throw new AppError(404, "Project not found.", "PROJECT_NOT_FOUND");
+    }
+
+    const membership = await ProjectMembership.findOne({
+        projectId,
+        userId,
+        status: "ACTIVE",
+    })
+        .select("role")
+        .lean();
+    if (!membership && project.visibility === "PRIVATE") {
+        throw new AppError(
+            403,
+            "You must be an active member to view this private project.",
+            "FORBIDDEN"
+        );
+    }
+    return {
+        ...project,
+        role: membership?.role ?? null,
+    };
+
 }

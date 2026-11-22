@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
-import { signupService, loginService } from "../../services/Auth/auth.service.js";
-import { signupValidator, loginValidator } from "../../validators/Auth/auth.validators.js";
+import { signupService, loginService, getMeService, resendEmailVerification, checkUsernameAvailability } from "../../services/Auth/auth.service.js";
+import { signupValidator, loginValidator, resendEmailValidator, checkUsernameValidator } from "../../validators/Auth/auth.validators.js";
 import { emailVerificationService } from "../../services/Auth/emailVerification.service.js";
 import { AppError } from "../../utils/AppError.js"; // Import AppError
 
@@ -43,9 +43,9 @@ export const loginController: RequestHandler = async (req, res, next) => {
         // .parse() handles validation throwing automatically
         const validateData = loginValidator.parse(req.body);
         
-        const login = await loginService(validateData);
+        const {token, user} = await loginService(validateData);
         
-        res.cookie("token", login, {
+        res.cookie("token", token, {
             httpOnly: true,
             // secure: true, // Uncomment in production with HTTPS
             sameSite: "lax",
@@ -55,9 +55,56 @@ export const loginController: RequestHandler = async (req, res, next) => {
         return res.status(200).json({
             success: true,
             message: "Logged in successfully",
-            token: login
+            data: user
         });
     } catch (error) {
         next(error); // Passes login errors (like invalid credentials) to errorHandler
+    }
+};
+
+
+export const getMeController: RequestHandler = async (req, res, next) => {
+
+    try {
+        const userId = res.locals.userId;
+        if (typeof userId !== "string") {
+            throw new AppError(401, "Unauthorized", "UNAUTHORIZED");
+        }
+        const user = await getMeService(userId);
+        return res.status(200).json({
+            success: true,
+            data: user,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+export const resendVerificationController: RequestHandler = async (req, res, next) => {
+
+    try {
+        const validatedData = resendEmailValidator.parse(req.body);
+        await resendEmailVerification(validatedData);
+        return res.status(200).json({
+            success: true,
+            message: "Verification email resent successfully. Please check your inbox.",
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const checkUsernameController: RequestHandler = async (req, res, next) => {
+    try {
+        const validatedData = checkUsernameValidator.parse(req.query);
+        const result = await checkUsernameAvailability(validatedData);
+
+        return res.status(200).json({
+            success: true,
+            data: result,
+        });
+    } catch (error) {
+        next(error);
     }
 };

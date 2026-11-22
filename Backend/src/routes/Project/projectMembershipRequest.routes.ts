@@ -1,5 +1,5 @@
 import  express  from "express";
-import { cancleInvitationController, cancleJoinRequestController, createMembershipInvitationRequestController, createMembershipJoiningRequestController, getIncomingInvitationsController, getSentJoinRequestsController } from "../../controllers/Project/Membership/projectMembershipRequest.controller.js";
+import { cancleInvitationController, cancleJoinRequestController, createMembershipInvitationRequestController, createMembershipJoiningRequestController, getIncomingInvitationsController, getProjectJoinRequestsController, getSentJoinRequestsController } from "../../controllers/Project/Membership/projectMembershipRequest.controller.js";
 
 
 const router = express.Router();
@@ -19,5 +19,6 @@ router.patch('/invite/:requestId', cancleInvitationController)
 router.get("/requests/sent", getSentJoinRequestsController);
 router.get("/invitations/incoming", getIncomingInvitationsController);
 
+router.get("/:projectId/requests", getProjectJoinRequestsController);
 
 export default router; 

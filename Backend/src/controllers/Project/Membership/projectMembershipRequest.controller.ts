@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
-import { cancleValidator, projectInvitationValidator, projectJoinRequestValidator, requestQueryValidator } from "../../../validators/Project/Membership/projectMembershipRequest.validators.js";
-import { cancleInvitation, cancleJoinRequest, createInvitation, createJoinRequest, getIncomingInvitations, getSentJoinRequests } from "../../../services/Project/Membership/projectMembershipRequest.service.js";
+import { cancleValidator, projectIdParamValidator, projectInvitationValidator, projectJoinRequestValidator, requestQueryValidator } from "../../../validators/Project/Membership/projectMembershipRequest.validators.js";
+import { cancleInvitation, cancleJoinRequest, createInvitation, createJoinRequest, getIncomingInvitations, getProjectJoinRequests, getSentJoinRequests } from "../../../services/Project/Membership/projectMembershipRequest.service.js";
 
 
 //request creation controller 
@@ -117,6 +117,26 @@ export const getIncomingInvitationsController: RequestHandler = async (req, res,
         const queryData = requestQueryValidator.parse(req.query);
 
         const result = await getIncomingInvitations(userId, queryData);
+
+        return res.status(200).json({
+            success: true,
+            ...result,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+
+export const getProjectJoinRequestsController: RequestHandler = async (req, res, next) => {
+
+    try {
+        const ownerId = res.locals.userId;
+        const { projectId } = projectIdParamValidator.parse(req.params);
+        const queryData = requestQueryValidator.parse(req.query);
+
+        const result = await getProjectJoinRequests(projectId, ownerId, queryData);
 
         return res.status(200).json({
             success: true,
