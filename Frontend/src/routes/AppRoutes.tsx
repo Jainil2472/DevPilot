@@ -25,6 +25,8 @@ import SettingsPage from '../pages/SettingsPage';
 
 // 404 Page
 import NotFoundPage from '../pages/NotFoundPage';
+import { useCurrentUser } from '#/hooks/Auth/useAuth';
+import DevPilotLoader from '#/components/ui/DevPilotLoader';
 
 // Helper that redirects any unknown path to "/404" while preserving the attempted URL
 const RedirectToNotFound: React.FC = () => {
@@ -39,8 +41,13 @@ const RedirectToNotFound: React.FC = () => {
 };
 
 const AppRoutes: React.FC = () => {
+
+    const {data: currentUser,isPending: isAuthLoading} = useCurrentUser();
+    const isAuthenticated = Boolean(currentUser?.data)
   // Replace with your real AuthContext / JWT state
-  const isAuthenticated = false;
+   if (isAuthLoading) {
+    return <DevPilotLoader fullScreen message="Checking session..." />;
+  }
 
   return (
     <BrowserRouter>
