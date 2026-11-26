@@ -1,16 +1,17 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
+import { useNavigate } from 'react-router-dom';
 import { AuthShowcasePanel } from '../components/auth/AuthShowcasePanel';
 import { SignUpForm } from '../components/auth/SignupForm';
 import type { SignUpFormValues } from '../components/auth/SignupForm';
-import { LoginForm, } from '../components/auth/LoginForm';
-import type { LoginFormValues, } from '../components/auth/LoginForm';
+import { LoginForm } from '../components/auth/LoginForm';
+import type { LoginFormValues } from '../components/auth/LoginForm';
 import { VerifyEmailNotice } from '../components/auth/VerifyEmailNotice';
 import DevPilotLoader from '../components/ui/DevPilotLoader';
 import { useSignup } from '#/hooks/Auth/signup';
 import { useLogin } from '#/hooks/Auth/login';
-import { useNavigate } from 'react-router-dom';
 import queryClient from '#/Lib/QueryClient';
+import { useResendVerification } from '#/hooks/Auth/reSendVerification';
 
 type AuthMode = 'signup' | 'login' | 'verify';
 
@@ -23,9 +24,6 @@ const AuthPage: React.FC = () => {
   const [authMode, setAuthMode] = useState<AuthMode>('signup');
   const [pendingEmail, setPendingEmail] = useState<string>('');
 
-  // Replace these with your TanStack Query hooks (e.g., useSignup, useLogin, useResendVerification)
-
-
   const navigate = useNavigate();
   const pageRef = useRef<HTMLDivElement>(null);
   const cardWrapperRef = useRef<HTMLDivElement>(null);
@@ -36,7 +34,6 @@ const AuthPage: React.FC = () => {
   const isTransitioningRef = useRef(false);
   const pendingTransitionRef = useRef<PendingTransition | null>(null);
 
-  // Initial Entrance & Ambient GSAP Animations
   useEffect(() => {
     const ctx = gsap.context(() => {
       gsap
@@ -68,7 +65,6 @@ const AuthPage: React.FC = () => {
     return () => ctx.revert();
   }, []);
 
-  // Smooth Height & Blur Transition Between Modes
   const handleModeSwitch = (targetMode: AuthMode) => {
     if (targetMode === authMode || isTransitioningRef.current) return;
     if (!cardWrapperRef.current || !formContentRef.current) {
@@ -153,34 +149,37 @@ const AuthPage: React.FC = () => {
       0.18
     );
   }, [authMode]);
+
   const { mutate: signup, isPending: isSigningUp, error: signupError } = useSignup();
   const { mutate: login, isPending: isLogin, error: loginError } = useLogin();
-  
-  
+  const {mutate: reSendVerification, isSuccess: isResendSuccess,isPending: isResending , error: resendError} = useResendVerification();
+
   const handleSignUpSubmit = (values: SignUpFormValues) => {
-    signup((values),{
+    signup(values, {
       onSuccess: () => {
         setPendingEmail(values.email);
-        handleModeSwitch('verify')
-      }
+        handleModeSwitch('verify');
+      },
     });
-    
-  };  
+  };
   
   const handleLoginSubmit = (values: LoginFormValues) => {
-    // Call your loginMutation.mutate(values)
-    login((values),{
-      onSuccess: () => {
-        queryClient.invalidateQueries({queryKey:["current-user"]})
-        navigate("/dashboard",{replace: true})
-      }
+    login(values, {
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({ queryKey: ['current-user'] });
+        navigate('/dashboard', { replace: true });
+      },
     });
-    console.log('Login payload:', values);
   };
 
   const handleResendVerification = () => {
-    // Call your resendMutation.mutate({ email: pendingEmail })
-
+    // Wire your resend verification hook here using `pendingEmail`
+    const data = {email:pendingEmail}
+    reSendVerification(data,{
+      onSuccess: () => {
+        handleModeSwitch('login');
+      }
+    })
     console.log('Resend verification to:', pendingEmail);
   };
 
@@ -189,20 +188,19 @@ const AuthPage: React.FC = () => {
       ref={pageRef}
       className="min-h-screen bg-[#050508] text-white font-sans selection:bg-purple-600 selection:text-white relative overflow-x-hidden flex flex-col justify-between"
     >
-      {/* Full-Screen Loading Overlay when submitting */}
-      {(isSigningUp||isLogin) && (
+      {(isSigningUp || isLogin) && (
         <DevPilotLoader
           fullScreen
-          message="Creating your workspace..."
-          subMessage="Sending verification email"
+          message={isSigningUp ? 'Creating your workspace...' : 'Signing you in...'}
+          subMessage={
+            isSigningUp ? 'Sending verification email' : 'Verifying account credentials'
+          }
         />
       )}
 
       <main className="max-w-7xl w-full mx-auto px-6 py-8 lg:py-10 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center flex-1">
-        {/* Left Column */}
         <AuthShowcasePanel />
 
-        {/* Right Column: Auth Card */}
         <div className="lg:col-span-5 flex justify-center">
           <div className="auth-card-container relative w-full max-w-[410px]">
             <div
@@ -215,7 +213,6 @@ const AuthPage: React.FC = () => {
               className="relative rounded-2xl bg-[#0c0a14] border border-purple-500/60 shadow-[0_0_40px_rgba(147,51,234,0.25)]"
             >
               <div ref={cardInnerRef} className="p-6 sm:p-8">
-                {/* Hide the Sign Up / Log In pill switcher while on the Verify Email notice */}
                 {authMode !== 'verify' && (
                   <div className="relative grid grid-cols-2 p-1 rounded-full bg-[#151320] border border-white/5 mb-6">
                     <div className="absolute inset-1 pointer-events-none">
@@ -246,7 +243,7 @@ const AuthPage: React.FC = () => {
                       onSubmit={handleSignUpSubmit}
                       onSwitchToLogin={() => handleModeSwitch('login')}
                       isLoading={isSigningUp}
-                      serverError={signupError?.response?.data?.message??null}
+                      serverError={signupError?.response?.data?.message ?? null}
                     />
                   )}
 
@@ -255,7 +252,7 @@ const AuthPage: React.FC = () => {
                       onSubmit={handleLoginSubmit}
                       onSwitchToSignUp={() => handleModeSwitch('signup')}
                       isLoading={isLogin}
-                      errorMessage={loginError?.response?.data?.message??null}
+                      errorMessage={loginError?.response?.data?.message ?? null}
                     />
                   )}
 
@@ -264,6 +261,9 @@ const AuthPage: React.FC = () => {
                       email={pendingEmail}
                       onResendEmail={handleResendVerification}
                       onBackToLogin={() => handleModeSwitch('login')}
+                      isResending={isResending}
+                      resendSuccess={isResendSuccess}
+                      resendError={resendError?.response?.data?.message ?? null}
                     />
                   )}
                 </div>

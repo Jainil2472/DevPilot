@@ -1,5 +1,6 @@
 import api from "#/api/axios";
-import type {  CheckUsernameResponse, LoginRequest, LoginResponse, SignupRequest, SignupResponse, UserResponse } from "#/types/auth.types";
+import type {  CheckUsernameResponse, LoginRequest, LoginResponse, reSendVerificationRequest, reSendVerificationResponse, SignupRequest, SignupResponse, UserResponse } from "#/types/auth.types";
+import { Axios } from "axios";
 
 
 
@@ -26,4 +27,13 @@ export const checkUsername = async (username:string):Promise<CheckUsernameRespon
 export async function getCurrentUser(): Promise<UserResponse> {
   const { data } = await api.get<UserResponse>("/user/me");
   return data;
+}
+
+
+export const  reSendVerification = async (payload:reSendVerificationRequest): Promise<reSendVerificationResponse> => {
+    
+    const response = await api.post<reSendVerificationResponse>(
+        'user/resend-verification', payload
+    );
+    return response.data;
 }

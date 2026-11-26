@@ -5,39 +5,45 @@ import {
   FolderGit2,
   Globe,
   Lock,
-  GitBranch,
   Plus,
   Sparkles,
-  Users,
-  MessageSquare,
   Check,
   Code2,
+  Save,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
+import {
+  createProjectSchema,
+  updateProjectSchema,
+  type CreateProjectPayload,
+  type UpdateProjectPayload,
+  type ProjectVisibility,
+} from '#/schemas/project.schema';
 
-// --- TypeScript Payload Interface (Matches your Express/Zod backend shape) ---
-export interface CreateProjectPayload {
+export interface EditableProject {
+  _id: string;
   name: string;
-  slug: string;
   description: string;
-  visibility: 'Public' | 'Private';
-  tags: string[];
-  githubRepoUrl: string;
-  defaultBranch: string;
-  enableEncryptedChat: boolean;
-  seekingPartners: boolean;
-  lookingForRole?: string;
+  visibility: ProjectVisibility;
+  techStack: string[];
 }
 
 interface CreateProjectModalProps {
   isOpen: boolean;
+  /** Pass a project to open in Edit Mode; leave null/undefined for Create Mode */
+  initialProject?: EditableProject | null;
+  isSubmitting?: boolean;
+  serverError?: string | null;
   onClose: () => void;
-  onCreate?: (payload: CreateProjectPayload) => void;
+  onCreateSubmit?: (payload: CreateProjectPayload) => void;
+  onUpdateSubmit?: (projectId: string, payload: UpdateProjectPayload) => void;
 }
 
-const PRESET_STACK_TAGS = [
-  'TS',
+const PRESET_TECH_STACK = [
+  'TypeScript',
   'React',
-  'Node',
+  'Node.js',
   'Express',
   'MongoDB',
   'Tailwind',
@@ -47,57 +53,74 @@ const PRESET_STACK_TAGS = [
   'Next.js',
 ];
 
+const MAX_TAGS = 20;
+
+const arraysEqual = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((val, i) => val === b[i]);
+
 export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
   isOpen,
+  initialProject = null,
+  isSubmitting = false,
+  serverError = null,
   onClose,
-  onCreate,
+  onCreateSubmit,
+  onUpdateSubmit,
 }) => {
-  // Form State
-  const [name, setName] = useState<string>('');
-  const [description, setDescription] = useState<string>('');
-  const [visibility, setVisibility] = useState<'Public' | 'Private'>('Public');
-  const [selectedTags, setSelectedTags] = useState<string[]>(['TS', 'React']);
-  const [customTag, setCustomTag] = useState<string>('');
-  const [githubRepoUrl, setGithubRepoUrl] = useState<string>('');
-  const [defaultBranch, setDefaultBranch] = useState<string>('main');
-  const [enableEncryptedChat, setEnableEncryptedChat] = useState<boolean>(true);
-  const [seekingPartners, setSeekingPartners] = useState<boolean>(true);
-  const [lookingForRole, setLookingForRole] = useState<string>('');
-  const [errorMsg, setErrorMsg] = useState<string>('');
+  const isEditMode = Boolean(initialProject);
 
-  // GSAP Refs
+  // Strictly matches your 4 backend fields
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [visibility, setVisibility] = useState<ProjectVisibility>('PUBLIC');
+  const [techStack, setTechStack] = useState<string[]>([]);
+  const [customTag, setCustomTag] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
+
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const modalBoxRef = useRef<HTMLDivElement | null>(null);
 
-  // Auto-generated URL slug preview
-  const projectSlug = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  // 1. ENTRANCE ANIMATION + ESCAPE KEY LISTENER
+  
+  // Hydrate or reset form when modal opens
   useEffect(() => {
     if (!isOpen) return;
 
-    // Lock background scroll while modal is open
+    if (initialProject) {
+      setName(initialProject.name ?? '');
+      setDescription(initialProject.description ?? '');
+      setVisibility(initialProject.visibility ?? 'PUBLIC');
+      setTechStack(initialProject.techStack ?? []);
+    } else {
+      setName('');
+      setDescription('');
+      setVisibility('PUBLIC');
+      setTechStack(['TypeScript', 'React']);
+    }
+
+    setCustomTag('');
+    setValidationError(null);
+  }, [isOpen, initialProject]);
+
+  // Entrance animation + Escape handler
+  useEffect(() => {
+    if (!isOpen) return;
+
     document.body.style.overflow = 'hidden';
 
     const ctx = gsap.context(() => {
       gsap.fromTo(
         overlayRef.current,
         { opacity: 0 },
-        { opacity: 1, duration: 0.25, ease: 'power2.out' }
+        { opacity: 1, duration: 0.22, ease: 'power2.out' }
       );
-
       gsap.fromTo(
         modalBoxRef.current,
-        { opacity: 0, y: 24, scale: 0.96 },
+        { opacity: 0, y: 20, scale: 0.96 },
         {
           opacity: 1,
           y: 0,
           scale: 1,
-          duration: 0.35,
+          duration: 0.32,
           ease: 'power3.out',
           clearProps: 'transform',
         }
@@ -105,7 +128,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     });
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleAnimatedClose();
+      if (e.key === 'Escape' && !isSubmitting) handleAnimatedClose();
     };
     window.addEventListener('keydown', handleKeyDown);
 
@@ -114,10 +137,10 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       ctx.revert();
     };
-  }, [isOpen]);
+  }, [isOpen, isSubmitting]);
 
-  // 2. SMOOTH EXIT ANIMATION BEFORE UNMOUNTING
   const handleAnimatedClose = () => {
+    if (isSubmitting) return;
     if (!overlayRef.current || !modalBoxRef.current) {
       onClose();
       return;
@@ -125,88 +148,108 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 
     const tl = gsap.timeline({
       onComplete: () => {
-        setErrorMsg('');
+        setValidationError(null);
         onClose();
       },
     });
 
     tl.to(modalBoxRef.current, {
       opacity: 0,
-      y: 16,
+      y: 14,
       scale: 0.96,
-      duration: 0.2,
+      duration: 0.18,
       ease: 'power2.in',
     }).to(
       overlayRef.current,
-      {
-        opacity: 0,
-        duration: 0.18,
-        ease: 'power2.in',
-      },
-      '-=0.12'
+      { opacity: 0, duration: 0.15, ease: 'power2.in' },
+      '-=0.1'
     );
   };
 
-  // Toggle preset stack tag
   const handleToggleTag = (tag: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    );
+    setTechStack((prev) => {
+      if (prev.includes(tag)) return prev.filter((t) => t !== tag);
+      if (prev.length >= MAX_TAGS) {
+        setValidationError(`Maximum ${MAX_TAGS} tech stack tags allowed.`);
+        return prev;
+      }
+      return [...prev, tag];
+    });
   };
 
-  // Add custom stack tag
   const handleAddCustomTag = () => {
     const cleaned = customTag.trim();
     if (!cleaned) return;
-    if (!selectedTags.includes(cleaned)) {
-      setSelectedTags((prev) => [...prev, cleaned]);
+    if (cleaned.length > 50) {
+      setValidationError('Each tag must be 50 characters or less.');
+      return;
+    }
+    if (techStack.length >= MAX_TAGS) {
+      setValidationError(`Maximum ${MAX_TAGS} tech stack tags allowed.`);
+      return;
+    }
+    if (!techStack.includes(cleaned)) {
+      setTechStack((prev) => [...prev, cleaned]);
     }
     setCustomTag('');
+    setValidationError(null);
   };
 
-  // Form Submission
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (name.trim().length < 3) {
-      setErrorMsg('Project name must be at least 3 characters.');
+    const trimmedName = name.trim();
+    const trimmedDescription = description.trim();
+    const cleanedStack = techStack.map((t) => t.trim()).filter(Boolean);
+
+    // EDIT MODE: Build a strict partial payload with ONLY modified fields
+    if (isEditMode && initialProject) {
+      const diff: UpdateProjectPayload = {};
+
+      if (trimmedName !== initialProject.name.trim()) {
+        diff.name = trimmedName;
+      }
+      if (trimmedDescription !== initialProject.description.trim()) {
+        diff.description = trimmedDescription;
+      }
+      if (visibility !== initialProject.visibility) {
+        diff.visibility = visibility;
+      }
+      if (!arraysEqual(cleanedStack, initialProject.techStack)) {
+        diff.techStack = cleanedStack;
+      }
+
+      const parsed = updateProjectSchema.safeParse(diff);
+      if (!parsed.success) {
+        setValidationError(parsed.error.issues[0]?.message ?? 'Invalid project data');
+        return;
+      }
+
+      setValidationError(null);
+      onUpdateSubmit?.(initialProject._id, parsed.data);
       return;
     }
 
-    if (selectedTags.length === 0) {
-      setErrorMsg('Select at least one tech stack tag.');
-      return;
-    }
-
-    const payload: CreateProjectPayload = {
-      name: name.trim(),
-      slug: projectSlug || `project-${Date.now()}`,
-      description: description.trim() || 'Collaborative DevPilot workspace.',
+    // CREATE MODE: Validate full 4-field payload
+    const parsed = createProjectSchema.safeParse({
+      name: trimmedName,
+      description: trimmedDescription,
       visibility,
-      tags: selectedTags,
-      githubRepoUrl: githubRepoUrl.trim(),
-      defaultBranch: defaultBranch.trim() || 'main',
-      enableEncryptedChat,
-      seekingPartners: visibility === 'Public' ? seekingPartners : false,
-      lookingForRole:
-        visibility === 'Public' && seekingPartners
-          ? lookingForRole.trim() || 'Full-Stack Collaborator'
-          : undefined,
-    };
+      techStack: cleanedStack,
+    });
 
-    onCreate?.(payload);
+    if (!parsed.success) {
+      setValidationError(parsed.error.issues[0]?.message ?? 'Invalid project data');
+      return;
+    }
 
-    // Reset fields & close smoothly
-    setName('');
-    setDescription('');
-    setGithubRepoUrl('');
-    setDefaultBranch('main');
-    setLookingForRole('');
-    setErrorMsg('');
-    handleAnimatedClose();
+    setValidationError(null);
+    onCreateSubmit?.(parsed.data);
   };
 
   if (!isOpen) return null;
+
+  const displayError = validationError || serverError;
 
   return (
     <div
@@ -217,14 +260,12 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="create-project-title"
+      aria-labelledby="project-modal-title"
     >
-      {/* Modal Container */}
       <div
         ref={modalBoxRef}
-        className="relative w-full max-w-2xl rounded-2xl bg-[#0c0a14] border border-purple-500/45 shadow-[0_0_55px_rgba(147,51,234,0.28)] overflow-hidden my-auto"
+        className="relative w-full max-w-xl rounded-2xl bg-[#0c0a14] border border-purple-500/45 shadow-[0_0_55px_rgba(147,51,234,0.28)] overflow-hidden my-auto"
       >
-        {/* Top Ambient Neon Accent Strip */}
         <div className="h-1 w-full bg-gradient-to-r from-purple-500 via-fuchsia-500 to-indigo-500" />
 
         {/* Header */}
@@ -235,13 +276,15 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             </div>
             <div>
               <h2
-                id="create-project-title"
+                id="project-modal-title"
                 className="text-base sm:text-lg font-bold text-white tracking-tight"
               >
-                Create New Project
+                {isEditMode ? 'Edit Project' : 'Create New Project'}
               </h2>
               <p className="text-[11px] text-zinc-400">
-                Initialize a repository workspace, task board, and partner room.
+                {isEditMode
+                  ? 'Update your project details and visibility.'
+                  : 'Spin up a new DevPilot project workspace.'}
               </p>
             </div>
           </div>
@@ -249,83 +292,97 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
           <button
             type="button"
             onClick={handleAnimatedClose}
+            disabled={isSubmitting}
             aria-label="Close modal"
-            className="p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-white transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Form Body */}
+        {/* Form */}
         <form
           onSubmit={handleSubmit}
           className="p-6 space-y-5 max-h-[78vh] overflow-y-auto"
         >
-          {/* Validation Error Banner */}
-          {errorMsg && (
-            <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/40 text-xs text-rose-300">
-              {errorMsg}
+          {displayError && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/40 flex items-center gap-2 text-xs text-rose-300"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+              <span>{displayError}</span>
             </div>
           )}
 
-          {/* 1. Project Name + Auto Slug */}
+          {/* 1. Name (1 - 100 chars) */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold text-zinc-200">
                 Project Name <span className="text-purple-400">*</span>
               </label>
-              {projectSlug && (
-                <span className="text-[11px] font-mono text-zinc-400">
-                  devpilot.com/p/
-                  <span className="text-purple-300">{projectSlug}</span>
-                </span>
-              )}
+              <span className="text-[11px] text-zinc-500">
+                {name.length}/100
+              </span>
             </div>
             <input
               type="text"
               autoFocus
+              maxLength={100}
+              disabled={isSubmitting}
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
-                if (errorMsg) setErrorMsg('');
+                if (validationError) setValidationError(null);
               }}
-              placeholder="e.g. Connect 4 AI, StockCore Engine..."
-              className="w-full rounded-xl bg-[#131020] border border-white/[0.09] px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/70 focus:shadow-[0_0_15px_rgba(168,85,247,0.2)] transition-[border-color,box-shadow]"
+              placeholder="e.g. DevPilot Engine"
+              className="w-full rounded-xl bg-[#131020] border border-white/[0.09] px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/70 focus:shadow-[0_0_15px_rgba(168,85,247,0.2)] transition-[border-color,box-shadow] disabled:opacity-50"
             />
           </div>
 
-          {/* 2. Description */}
+          {/* 2. Description (1 - 2000 chars) */}
           <div>
-            <label className="block text-xs font-semibold text-zinc-200 mb-1.5">
-              Description
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold text-zinc-200">
+                Description <span className="text-purple-400">*</span>
+              </label>
+              <span className="text-[11px] text-zinc-500">
+                {description.length}/2000
+              </span>
+            </div>
             <textarea
-              rows={2}
+              rows={3}
+              maxLength={2000}
+              disabled={isSubmitting}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What are you building and what problem does it solve?"
-              className="w-full rounded-xl bg-[#131020] border border-white/[0.09] px-3.5 py-2.5 text-xs sm:text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500/70 transition-colors resize-none"
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              placeholder="Describe what you're building and its core goals..."
+              className="w-full rounded-xl bg-[#131020] border border-white/[0.09] px-3.5 py-2.5 text-xs sm:text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500/70 transition-colors resize-none disabled:opacity-50"
             />
           </div>
 
-          {/* 3. Visibility Selector (Public vs Private Cards) */}
+          {/* 3. Visibility ("PUBLIC" | "PRIVATE") */}
           <div>
             <label className="block text-xs font-semibold text-zinc-200 mb-2">
-              Workspace Visibility
+              Visibility <span className="text-purple-400">*</span>
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setVisibility('Public')}
-                className={`p-3.5 rounded-xl border text-left transition-[border-color,background-color,box-shadow] cursor-pointer flex items-start gap-3 ${
-                  visibility === 'Public'
+                disabled={isSubmitting}
+                onClick={() => setVisibility('PUBLIC')}
+                className={`p-3.5 rounded-xl border text-left transition-[border-color,background-color,box-shadow] cursor-pointer flex items-start gap-3 disabled:opacity-50 ${
+                  visibility === 'PUBLIC'
                     ? 'bg-emerald-500/10 border-emerald-500/50 shadow-[0_0_20px_rgba(16,185,129,0.12)]'
                     : 'bg-[#131020] border-white/[0.07] hover:border-white/20'
                 }`}
               >
                 <div
                   className={`p-2 rounded-lg shrink-0 ${
-                    visibility === 'Public'
+                    visibility === 'PUBLIC'
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : 'bg-zinc-800 text-zinc-400'
                   }`}
@@ -335,28 +392,29 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 <div>
                   <div className="text-xs font-bold text-white flex items-center gap-1.5">
                     <span>Public</span>
-                    {visibility === 'Public' && (
+                    {visibility === 'PUBLIC' && (
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
                     )}
                   </div>
                   <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
-                    Listed in Project Discovery. Developers can send join requests.
+                    Visible in Discovery. Developers can request to join.
                   </p>
                 </div>
               </button>
 
               <button
                 type="button"
-                onClick={() => setVisibility('Private')}
-                className={`p-3.5 rounded-xl border text-left transition-[border-color,background-color,box-shadow] cursor-pointer flex items-start gap-3 ${
-                  visibility === 'Private'
+                disabled={isSubmitting}
+                onClick={() => setVisibility('PRIVATE')}
+                className={`p-3.5 rounded-xl border text-left transition-[border-color,background-color,box-shadow] cursor-pointer flex items-start gap-3 disabled:opacity-50 ${
+                  visibility === 'PRIVATE'
                     ? 'bg-purple-500/15 border-purple-500/60 shadow-[0_0_20px_rgba(168,85,247,0.18)]'
                     : 'bg-[#131020] border-white/[0.07] hover:border-white/20'
                 }`}
               >
                 <div
                   className={`p-2 rounded-lg shrink-0 ${
-                    visibility === 'Private'
+                    visibility === 'PRIVATE'
                       ? 'bg-purple-500/25 text-purple-300'
                       : 'bg-zinc-800 text-zinc-400'
                   }`}
@@ -366,19 +424,19 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 <div>
                   <div className="text-xs font-bold text-white flex items-center gap-1.5">
                     <span>Private</span>
-                    {visibility === 'Private' && (
+                    {visibility === 'PRIVATE' && (
                       <Check className="w-3.5 h-3.5 text-purple-400" />
                     )}
                   </div>
                   <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
-                    Hidden from Discovery. Only invited partners can access.
+                    Invite-only workspace hidden from Discovery.
                   </p>
                 </div>
               </button>
             </div>
           </div>
 
-          {/* 4. Tech Stack Tags */}
+          {/* 4. Tech Stack (max 20 items, 1 - 50 chars each) */}
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
@@ -386,19 +444,20 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 <span>Tech Stack</span>
               </label>
               <span className="text-[11px] text-zinc-400">
-                {selectedTags.length} selected
+                {techStack.length}/{MAX_TAGS}
               </span>
             </div>
 
             <div className="flex flex-wrap gap-1.5 mb-2.5">
-              {PRESET_STACK_TAGS.map((tag) => {
-                const isSelected = selectedTags.includes(tag);
+              {PRESET_TECH_STACK.map((tag) => {
+                const isSelected = techStack.includes(tag);
                 return (
                   <button
                     key={tag}
                     type="button"
+                    disabled={isSubmitting}
                     onClick={() => handleToggleTag(tag)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
                       isSelected
                         ? 'bg-purple-600/25 text-purple-200 border-purple-500/60 shadow-[0_0_10px_rgba(168,85,247,0.25)]'
                         : 'bg-[#131020] text-zinc-400 border-white/[0.07] hover:text-zinc-200'
@@ -409,13 +468,13 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 );
               })}
 
-              {/* Display any custom tags added beyond the preset list */}
-              {selectedTags
-                .filter((t) => !PRESET_STACK_TAGS.includes(t))
+              {techStack
+                .filter((t) => !PRESET_TECH_STACK.includes(t))
                 .map((custom) => (
                   <button
                     key={custom}
                     type="button"
+                    disabled={isSubmitting}
                     onClick={() => handleToggleTag(custom)}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600/25 text-indigo-200 border border-indigo-400/50 inline-flex items-center gap-1 cursor-pointer"
                   >
@@ -425,10 +484,11 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 ))}
             </div>
 
-            {/* Custom Tag Input */}
             <div className="flex items-center gap-2 max-w-xs">
               <input
                 type="text"
+                maxLength={50}
+                disabled={isSubmitting || techStack.length >= MAX_TAGS}
                 value={customTag}
                 onChange={(e) => setCustomTag(e.target.value)}
                 onKeyDown={(e) => {
@@ -437,13 +497,14 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                     handleAddCustomTag();
                   }
                 }}
-                placeholder="Add custom tag (e.g. Prisma, AWS)..."
-                className="flex-1 rounded-xl bg-[#131020] border border-white/[0.08] px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60"
+                placeholder="Add custom tech (e.g. Prisma, AWS)..."
+                className="flex-1 rounded-xl bg-[#131020] border border-white/[0.08] px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60 disabled:opacity-50"
               />
               <button
                 type="button"
+                disabled={isSubmitting || techStack.length >= MAX_TAGS}
                 onClick={handleAddCustomTag}
-                className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-purple-600 text-xs font-semibold text-white flex items-center gap-1 transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-purple-600 text-xs font-semibold text-white flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add</span>
@@ -451,128 +512,38 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             </div>
           </div>
 
-          {/* 5. Optional GitHub Repo & Default Branch */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-8">
-              <label className="block text-xs font-semibold text-zinc-200 mb-1.5">
-                GitHub Repository URL{' '}
-                <span className="text-zinc-500 font-normal">(Optional)</span>
-              </label>
-              <input
-                type="url"
-                value={githubRepoUrl}
-                onChange={(e) => setGithubRepoUrl(e.target.value)}
-                placeholder="https://github.com/username/repo"
-                className="w-full rounded-xl bg-[#131020] border border-white/[0.08] px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60 font-mono"
-              />
-            </div>
-
-            <div className="sm:col-span-4">
-              <label className="block text-xs font-semibold text-zinc-200 mb-1.5">
-                Default Branch
-              </label>
-              <div className="relative">
-                <GitBranch className="w-3.5 h-3.5 text-purple-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={defaultBranch}
-                  onChange={(e) => setDefaultBranch(e.target.value)}
-                  placeholder="main"
-                  className="w-full rounded-xl bg-[#131020] border border-white/[0.08] pl-8 pr-3 py-2 text-xs text-purple-200 font-mono focus:outline-none focus:border-purple-500/60"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 6. Workspace Features Toggles */}
-          <div className="rounded-xl bg-[#131020] border border-white/[0.06] p-4 space-y-3.5">
-            {/* Encrypted Partner Room Toggle */}
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <MessageSquare className="w-4 h-4 text-emerald-400 shrink-0" />
-                <div>
-                  <div className="text-xs font-semibold text-white">
-                    Initialize E2E Partner Chat Room
-                  </div>
-                  <p className="text-[11px] text-zinc-400">
-                    Automatically spin up an encrypted team thread for members.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEnableEncryptedChat(!enableEncryptedChat)}
-                className={`w-10 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
-                  enableEncryptedChat ? 'bg-emerald-500' : 'bg-zinc-700'
-                }`}
-              >
-                <div
-                  className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                    enableEncryptedChat ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Seeking Partners Role (Shown when Public) */}
-            {visibility === 'Public' && (
-              <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Users className="w-4 h-4 text-purple-400 shrink-0" />
-                    <div>
-                      <div className="text-xs font-semibold text-white">
-                        Open for Collaborators
-                      </div>
-                      <p className="text-[11px] text-zinc-400">
-                        Highlight a partner role on Project Discovery.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSeekingPartners(!seekingPartners)}
-                    className={`w-10 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
-                      seekingPartners ? 'bg-purple-600' : 'bg-zinc-700'
-                    }`}
-                  >
-                    <div
-                      className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                        seekingPartners ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {seekingPartners && (
-                  <input
-                    type="text"
-                    value={lookingForRole}
-                    onChange={(e) => setLookingForRole(e.target.value)}
-                    placeholder="Role needed (e.g. Backend Node.js & Docker Engineer)"
-                    className="w-full rounded-xl bg-[#0c0a14] border border-purple-500/35 px-3.5 py-2 text-xs text-purple-100 placeholder-zinc-500 focus:outline-none focus:border-purple-400"
-                  />
-                )}
-              </div>
-            )}
-          </div>
-
           {/* Footer Buttons */}
-          <div className="pt-2 flex items-center justify-end gap-3 border-t border-white/[0.06]">
+          <div className="pt-3 flex items-center justify-end gap-3 border-t border-white/[0.06]">
             <button
               type="button"
               onClick={handleAnimatedClose}
-              className="px-4 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-zinc-300 border border-white/10 hover:text-white hover:border-zinc-600 transition-colors cursor-pointer"
+              disabled={isSubmitting}
+              className="px-4 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-zinc-300 border border-white/10 hover:text-white hover:border-zinc-600 transition-colors cursor-pointer disabled:opacity-40"
             >
               Cancel
             </button>
 
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-purple-500 via-purple-600 to-indigo-600 text-white shadow-[0_0_24px_rgba(168,85,247,0.6)] hover:brightness-110 flex items-center gap-2 transition-[filter,box-shadow] cursor-pointer"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-purple-500 via-purple-600 to-indigo-600 text-white shadow-[0_0_24px_rgba(168,85,247,0.6)] hover:brightness-110 flex items-center gap-2 transition-[filter,box-shadow] cursor-pointer disabled:opacity-50"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>Create Workspace</span>
+              {isSubmitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isEditMode ? (
+                <Save className="w-4 h-4" />
+              ) : (
+                <Sparkles className="w-4 h-4" />
+              )}
+              <span>
+                {isSubmitting
+                  ? isEditMode
+                    ? 'Saving...'
+                    : 'Creating...'
+                  : isEditMode
+                  ? 'Save Changes'
+                  : 'Create Project'}
+              </span>
             </button>
           </div>
         </form>

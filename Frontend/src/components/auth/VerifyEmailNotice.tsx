@@ -1,5 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Mail, Clock, RefreshCw, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Mail,
+  Clock,
+  RefreshCw,
+  ArrowLeft,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react';
 
 interface VerifyEmailNoticeProps {
   email: string;
@@ -7,6 +14,7 @@ interface VerifyEmailNoticeProps {
   onBackToLogin: () => void;
   isResending?: boolean;
   resendSuccess?: boolean;
+  resendError?: string | null;
 }
 
 export const VerifyEmailNotice: React.FC<VerifyEmailNoticeProps> = ({
@@ -15,19 +23,29 @@ export const VerifyEmailNotice: React.FC<VerifyEmailNoticeProps> = ({
   onBackToLogin,
   isResending = false,
   resendSuccess = false,
+  resendError = null,
 }) => {
   const [cooldown, setCooldown] = useState<number>(0);
+  const prevResendSuccessRef = useRef<boolean>(false);
 
+  // Countdown tick every second while cooldown > 0
   useEffect(() => {
     if (cooldown <= 0) return;
     const timer = window.setTimeout(() => setCooldown((c) => c - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
+  // Start 60s cooldown only when a resend request succeeds
+  useEffect(() => {
+    if (resendSuccess && !prevResendSuccessRef.current) {
+      setCooldown(60);
+    }
+    prevResendSuccessRef.current = resendSuccess;
+  }, [resendSuccess]);
+
   const handleResendClick = () => {
     if (cooldown > 0 || isResending) return;
     onResendEmail();
-    setCooldown(60);
   };
 
   return (
@@ -54,7 +72,19 @@ export const VerifyEmailNotice: React.FC<VerifyEmailNoticeProps> = ({
         <span>Verification link expires in 1 hour.</span>
       </div>
 
-      {resendSuccess && (
+      {/* Error Message Banner */}
+      {resendError && (
+        <div
+          role="alert"
+          className="auth-stagger px-3.5 py-2.5 rounded-lg bg-rose-500/10 border border-rose-500/40 flex items-center justify-center gap-2 text-xs text-rose-300"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+          <span>{resendError}</span>
+        </div>
+      )}
+
+      {/* Success Message Banner */}
+      {resendSuccess && !resendError && (
         <div className="auth-stagger px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/35 flex items-center justify-center gap-2 text-xs text-emerald-300">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>A fresh verification link has been sent!</span>
@@ -68,7 +98,9 @@ export const VerifyEmailNotice: React.FC<VerifyEmailNoticeProps> = ({
           disabled={cooldown > 0 || isResending}
           className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#9353d3] via-[#a855f7] to-[#7e22ce] text-white font-semibold text-xs sm:text-sm shadow-[0_0_24px_rgba(168,85,247,0.55)] hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
-          <RefreshCw className={`w-4 h-4 ${isResending ? 'animate-spin' : ''}`} />
+          <RefreshCw
+            className={`w-4 h-4 ${isResending ? 'animate-spin' : ''}`}
+          />
           <span>
             {isResending
               ? 'Sending...'

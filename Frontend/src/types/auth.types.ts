@@ -1,4 +1,4 @@
-import type { loginSchema, signupSchema } from "#/schemas/auth.schema";
+import type { loginSchema, ResendVerificationSchema, signupSchema } from "#/schemas/auth.schema";
 import z from "zod";
 
 
@@ -31,6 +31,13 @@ export interface CheckUsernameResponse{
 }
 
 export interface UserResponse{
+    success: boolean;
+    data: object;
+}
+
+export type reSendVerificationRequest = z.infer<typeof ResendVerificationSchema>
+
+export interface reSendVerificationResponse{
     success: boolean;
     data: object;
 }

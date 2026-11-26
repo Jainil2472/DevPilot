@@ -17,3 +17,7 @@ export const loginSchema = z.object({
     .max(50)
 
 }).strict()
+export const ResendVerificationSchema = z.object({
+    email: z.string().email().transform((str)=> str.toLowerCase().trim())
+
+}).strict()
