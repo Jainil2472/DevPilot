@@ -32,7 +32,7 @@ export interface CheckUsernameResponse{
 
 export interface UserResponse{
     success: boolean;
-    data: object;
+    data: Record<string,unknown>;
 }
 
 export type reSendVerificationRequest = z.infer<typeof ResendVerificationSchema>

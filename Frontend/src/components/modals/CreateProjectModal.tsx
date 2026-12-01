@@ -337,7 +337,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               }}
               placeholder="e.g. DevPilot Engine"
               className="w-full rounded-xl bg-[#131020] border border-white/[0.09] px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/70 focus:shadow-[0_0_15px_rgba(168,85,247,0.2)] transition-[border-color,box-shadow] disabled:opacity-50"
-            />
+            />  
           </div>
 
           {/* 2. Description (1 - 2000 chars) */}

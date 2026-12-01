@@ -1,654 +1,672 @@
-// src/pages/TaskBoardPage.tsx
-import React, { useState, useEffect, useRef } from 'react';
-import gsap from 'gsap';
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useParams, useNavigate, useOutletContext } from "react-router-dom";
+import gsap from "gsap";
 import {
-  GitBranch,
-  GitCommit,
-  GitPullRequest,
+  ArrowLeft,
   Plus,
-  Calendar,
-  MessageSquare,
-  CheckCircle2,
-  Clock,
-  ArrowRight,
-  Sparkles,
-  Filter,
-  FolderGit2,
-  ExternalLink,
-  Check,
-  X,
-} from 'lucide-react';
+  Search,
+  AlertCircle,
+  RefreshCw,
+  KanbanSquare,
+  Users,
+  ChevronLeft,
+  ChevronRight,
+  UserCheck,
+} from "lucide-react";
+import { useCurrentUser } from "#/hooks/Auth/useAuth";
+import {
+  useProjectTasks,
+  useProjectMembers,
+  useCreateTask,
+  useUpdateTask,
+  useDeleteTask,
+  type TaskScope,
+} from "#/hooks/task/useTasks";
+import { TaskCard } from "#/components/task/TaskCard";
+import { UserAvatar } from "#/components/ui/userAvatar";
+import TaskModal from "#/components/modals/TaskModal";
+import ConfirmDeleteModal from "#/components/ui/ConfirmDeleteModal";
+import type {
+  CreateTaskPayload,
+  TaskPriority,
+  TaskStatus,
+  UpdateTaskPayload,
+} from "#/schemas/task.schema";
+import type { TaskItem } from "#/types/task.types";
+import ProjectTeamModal from "#/components/modals/ProjectTeamModal";
 
-// --- TypeScript Interfaces ---
-type TaskStatus = 'todo' | 'in_progress' | 'review';
-type TaskPriority = 'High' | 'Medium' | 'Low';
-
-interface BoardTask {
-  id: string;
-  code: string;
-  title: string;
-  description: string;
-  status: TaskStatus;
-  priority: TaskPriority;
-  tags: { label: string; color: string }[];
-  subtasksDone: number;
-  subtasksTotal: number;
-  commentsCount: number;
-  dueDate: string;
-  assigneeAvatar: string;
-  assigneeName: string;
-  linkedBranch?: string;
+interface OutletContextType {
+  globalSearch?: string;
 }
 
-interface GitCommitLog {
-  id: string;
-  hash: string;
-  message: string;
-  author: string;
-  authorAvatar: string;
-  branch: string;
-  timeAgo: string;
-  verified: boolean;
-}
-
-// --- Initial DevPilot Board Data ---
-const PROJECTS = [
-  { id: 'connect-4', name: 'Connect 4', branch: 'feat/minimax-ai', openPRs: 3 },
-  { id: 'devpilot-client', name: 'DevPilot Client', branch: 'main', openPRs: 4 },
-  { id: 'ecommerce-core', name: 'E-Commerce Core', branch: 'fix/webhook-sync', openPRs: 2 },
-];
-
-const INITIAL_BOARD_TASKS: BoardTask[] = [
+const COLUMNS: {
+  id: TaskStatus;
+  label: string;
+  dotClass: string;
+  accentBorder: string;
+}[] = [
   {
-    id: 'task-101',
-    code: 'DP-101',
-    title: 'WebSocket Room Matchmaking State',
-    description: 'Sync player turn timers and disconnect recovery payloads across sockets.',
-    status: 'todo',
-    priority: 'High',
-    tags: [
-      { label: 'TS', color: 'bg-blue-500/15 text-blue-300 border-blue-500/30' },
-      { label: 'Socket.io', color: 'bg-purple-500/15 text-purple-300 border-purple-500/30' },
-    ],
-    subtasksDone: 1,
-    subtasksTotal: 4,
-    commentsCount: 3,
-    dueDate: 'Mar 14',
-    assigneeName: 'Sarah',
-    assigneeAvatar:
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80',
-    linkedBranch: 'feat/socket-rooms',
+    id: "TODO",
+    label: "To Do",
+    dotClass: "bg-zinc-400",
+    accentBorder: "border-zinc-700/60",
   },
   {
-    id: 'task-102',
-    code: 'DP-102',
-    title: 'Zod Schema Validation for Join Requests',
-    description: 'Validate incoming project invite tokens and role permissions.',
-    status: 'todo',
-    priority: 'Medium',
-    tags: [
-      { label: 'Node', color: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-      { label: 'Zod', color: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' },
-    ],
-    subtasksDone: 0,
-    subtasksTotal: 2,
-    commentsCount: 1,
-    dueDate: 'Mar 16',
-    assigneeName: 'John',
-    assigneeAvatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+    id: "IN_PROGRESS",
+    label: "In Progress",
+    dotClass: "bg-purple-400 shadow-[0_0_8px_#a855f7]",
+    accentBorder: "border-purple-500/35",
   },
   {
-    id: 'task-103',
-    code: 'DP-103',
-    title: 'Minimax Alpha-Beta Pruning Engine',
-    description: 'Optimize depth-7 board heuristic evaluation under 120ms.',
-    status: 'in_progress',
-    priority: 'High',
-    tags: [
-      { label: 'TS', color: 'bg-blue-500/15 text-blue-300 border-blue-500/30' },
-      { label: 'AI Engine', color: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30' },
-    ],
-    subtasksDone: 3,
-    subtasksTotal: 5,
-    commentsCount: 6,
-    dueDate: 'Mar 12',
-    assigneeName: 'John',
-    assigneeAvatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-    linkedBranch: 'feat/minimax-ai',
+    id: "IN_REVIEW",
+    label: "In Review",
+    dotClass: "bg-amber-400 shadow-[0_0_8px_#fbbf24]",
+    accentBorder: "border-amber-500/35",
   },
   {
-    id: 'task-104',
-    code: 'DP-104',
-    title: 'Interactive Board Grid GSAP Drop Physics',
-    description: 'Add smooth bounce easing when tokens drop into Connect 4 columns.',
-    status: 'in_progress',
-    priority: 'Medium',
-    tags: [
-      { label: 'React', color: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
-      { label: 'GSAP', color: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-    ],
-    subtasksDone: 2,
-    subtasksTotal: 3,
-    commentsCount: 2,
-    dueDate: 'Mar 15',
-    assigneeName: 'Patty',
-    assigneeAvatar:
-      'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=100&auto=format&fit=crop&q=80',
-    linkedBranch: 'ui/gsap-grid',
-  },
-  {
-    id: 'task-105',
-    code: 'DP-105',
-    title: 'Environment Setup & Docker Compose',
-    description: 'Configure hot-reloading container for backend TS + MongoDB replica.',
-    status: 'review',
-    priority: 'Low',
-    tags: [
-      { label: 'Docker', color: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
-      { label: 'MongoDB', color: 'bg-green-500/15 text-green-300 border-green-500/30' },
-    ],
-    subtasksDone: 4,
-    subtasksTotal: 4,
-    commentsCount: 4,
-    dueDate: 'Mar 11',
-    assigneeName: 'Alex',
-    assigneeAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
-    linkedBranch: 'chore/docker-env',
+    id: "DONE",
+    label: "Done",
+    dotClass: "bg-emerald-400 shadow-[0_0_8px_#34d399]",
+    accentBorder: "border-emerald-500/35",
   },
 ];
 
-const GIT_COMMITS: GitCommitLog[] = [
-  {
-    id: 'c1',
-    hash: '8f4d2a1',
-    message: 'feat(ai): add alpha-beta pruning depth cache',
-    author: 'John Carraher',
-    authorAvatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-    branch: 'feat/minimax-ai',
-    timeAgo: '14m ago',
-    verified: true,
-  },
-  {
-    id: 'c2',
-    hash: '3c9e11b',
-    message: 'fix(auth): attach HttpOnly refresh token cookie',
-    author: 'Patty Nguyen',
-    authorAvatar:
-      'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=100&auto=format&fit=crop&q=80',
-    branch: 'main',
-    timeAgo: '1h ago',
-    verified: true,
-  },
-  {
-    id: 'c3',
-    hash: '7a2b90c',
-    message: 'chore(docker): bind volume for tsx watch reload',
-    author: 'Alex Rivera',
-    authorAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
-    branch: 'chore/docker-env',
-    timeAgo: '3h ago',
-    verified: true,
-  },
-];
-
-const COLUMNS: { id: TaskStatus; label: string; dotColor: string }[] = [
-  { id: 'todo', label: 'Todo', dotColor: 'bg-purple-400 shadow-[0_0_8px_#a855f7]' },
-  { id: 'in_progress', label: 'In Progress', dotColor: 'bg-amber-400 shadow-[0_0_8px_#fbbf24]' },
-  { id: 'review', label: 'Review & Done', dotColor: 'bg-emerald-400 shadow-[0_0_8px_#34d399]' },
-];
+const getRefId = (ref: TaskItem["createdBy"] | TaskItem["assigneeId"]): string => {
+  if (!ref) return "";
+  return typeof ref === "string" ? ref : ref._id;
+};
 
 const TaskBoardPage: React.FC = () => {
-  const [selectedProject, setSelectedProject] = useState(PROJECTS[0]);
-  const [tasks, setTasks] = useState<BoardTask[]>(INITIAL_BOARD_TASKS);
-  const [priorityFilter, setPriorityFilter] = useState<'All' | TaskPriority>('All');
+  const { projectId } = useParams<{ projectId: string }>();
+  const navigate = useNavigate();
+  const outletContext = useOutletContext<OutletContextType | undefined>();
+  const globalSearch = outletContext?.globalSearch ?? "";
 
-  // Quick Add Task Modal/Inline State
-  const [addingToColumn, setAddingToColumn] = useState<TaskStatus | null>(null);
-  const [newTaskTitle, setNewTaskTitle] = useState<string>('');
+  const [taskScope, setTaskScope] = useState<TaskScope>("all");
+  const [page, setPage] = useState<number>(1);
+  const [priorityFilter, setPriorityFilter] = useState<"ALL" | TaskPriority>("ALL");
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("ALL");
+  const [localSearch, setLocalSearch] = useState("");
 
-  // GSAP Scope Ref
-  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createDefaultStatus, setCreateDefaultStatus] = useState<TaskStatus>("TODO");
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [deletingTask, setDeletingTask] = useState<TaskItem | null>(null);
+  const [movingTaskId, setMovingTaskId] = useState<string | null>(null);
+  const [inlineActionError, setInlineActionError] = useState<string | null>(null);
 
-  // 1. INITIAL PAGE ENTRANCE ANIMATION
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const hasAnimatedRef = useRef(false);
+
+  // --- Current User & Active Project Members ---
+  const { data: currentUserRes } = useCurrentUser();
+  const currentUserId =
+    (currentUserRes?.data as { _id?: string } | undefined)?._id ?? "";
+
+  const {
+    data: members = [],
+    isPending: isMembersLoading,
+  } = useProjectMembers(projectId);
+
+  const currentMember = useMemo(
+    () => members.find((m) => m.userId === currentUserId) ?? null,
+    [members, currentUserId]
+  );
+
+  const isActiveMember = Boolean(currentMember);
+  const isPrivileged =
+    currentMember?.role === "OWNER" || currentMember?.role === "ADMIN";
+
+  // --- Server-Side Paginated & Filtered Tasks Query ---
+  const queryParams = useMemo(
+    () => ({
+      page,
+      limit: 20,
+      ...(priorityFilter !== "ALL" ? { priority: priorityFilter } : {}),
+    }),
+    [page, priorityFilter]
+  );
+
+  const {
+    data: tasksResponse,
+    isPending: isTasksLoading,
+    isError: isTasksError,
+    error: tasksError,
+    refetch,
+  } = useProjectTasks(projectId, taskScope, queryParams);
+
+  const {
+    mutate: createTask,
+    isPending: isCreating,
+    error: createError,
+    reset: resetCreate,
+  } = useCreateTask(projectId);
+
+  const {
+    mutate: updateTask,
+    isPending: isUpdating,
+    error: updateError,
+    reset: resetUpdate,
+  } = useUpdateTask(projectId);
+
+  const {
+    mutate: deleteTask,
+    isPending: isDeleting,
+    error: deleteError,
+    reset: resetDelete,
+  } = useDeleteTask(projectId);
+
+  // Unwrap `{ tasks, pagination }` safely
+  const tasks = useMemo<TaskItem[]>(() => {
+    const raw = tasksResponse as any;
+    if (Array.isArray(raw?.data?.tasks)) return raw.data.tasks;
+    if (Array.isArray(raw?.tasks)) return raw.tasks;
+    return [];
+  }, [tasksResponse]);
+
+  const pagination =
+    (tasksResponse as any)?.data?.pagination ??
+    (tasksResponse as any)?.pagination;
+
+  const queryText = (localSearch || globalSearch).trim().toLowerCase();
+
+  // Client-side filter for instant search + member avatar filter
+  const visibleTasks = useMemo(() => {
+    return tasks.filter((task) => {
+      const matchesAssignee =
+        assigneeFilter === "ALL"
+          ? true
+          : assigneeFilter === "UNASSIGNED"
+          ? !getRefId(task.assigneeId)
+          : getRefId(task.assigneeId) === assigneeFilter;
+
+      const matchesQuery =
+        !queryText ||
+        (task.title ?? "").toLowerCase().includes(queryText) ||
+        (task.description ?? "").toLowerCase().includes(queryText);
+
+      return matchesAssignee && matchesQuery;
+    });
+  }, [tasks, assigneeFilter, queryText]);
+
+  const tasksByStatus = useMemo(() => {
+    const grouped: Record<TaskStatus, TaskItem[]> = {
+      TODO: [],
+      IN_PROGRESS: [],
+      IN_REVIEW: [],
+      DONE: [],
+    };
+    for (const task of visibleTasks) {
+      const bucket = grouped[task.status] ?? grouped.TODO;
+      bucket.push(task);
+    }
+    return grouped;
+  }, [visibleTasks]);
+
+  // Reset to page 1 when switching scope or priority filter
+  const handleScopeChange = (nextScope: TaskScope) => {
+    setTaskScope(nextScope);
+    setPage(1);
+    if (nextScope === "mine") setAssigneeFilter("ALL");
+  };
+
+  const handlePriorityChange = (nextPriority: "ALL" | TaskPriority) => {
+    setPriorityFilter(nextPriority);
+    setPage(1);
+  };
+
   useEffect(() => {
-    const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
+    if (isTasksLoading || hasAnimatedRef.current) return;
+    hasAnimatedRef.current = true;
 
-      tl.from('.board-top-bar', {
-        y: -15,
-        opacity: 0,
-        duration: 0.45,
-      })
-        .from(
-          '.kanban-column',
-          {
-            y: 25,
-            opacity: 0,
-            duration: 0.55,
-            stagger: 0.1,
-          },
-          '-=0.2'
-        )
-        .from(
-          '.git-sync-panel',
-          {
-            x: 25,
-            opacity: 0,
-            duration: 0.6,
-          },
-          '-=0.4'
-        );
-    }, boardRef);
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        ".kanban-col",
+        { y: 18, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.42,
+          stagger: 0.07,
+          ease: "power3.out",
+          clearProps: "transform",
+        }
+      );
+    }, pageRef);
 
     return () => ctx.revert();
-  }, [selectedProject.id]);
+  }, [isTasksLoading]);
 
-  // Move task to the next column (Todo -> In Progress -> Review -> Todo)
-  const handleAdvanceTask = (taskId: string) => {
-    const nextStatusMap: Record<TaskStatus, TaskStatus> = {
-      todo: 'in_progress',
-      in_progress: 'review',
-      review: 'todo',
-    };
+  // --- Permission Checks Mirroring Your Backend Service ---
+  const canEditTask = (task: TaskItem) => {
+    if (!isActiveMember) return false;
+    const isCreator = getRefId(task.createdBy) === currentUserId;
+    const isAssignee = getRefId(task.assigneeId) === currentUserId;
+    return isPrivileged || isCreator || isAssignee;
+  };
 
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId ? { ...t, status: nextStatusMap[t.status] } : t
-      )
+  const canDeleteTask = (task: TaskItem) => {
+    if (!isActiveMember) return false;
+    const isCreator = getRefId(task.createdBy) === currentUserId;
+    return isPrivileged || isCreator;
+  };
+
+  // --- Handlers ---
+  const handleOpenCreateForColumn = (status: TaskStatus = "TODO") => {
+    setCreateDefaultStatus(status);
+    setEditingTask(null);
+    setIsCreateOpen(true);
+  };
+
+  const handleCreateSubmit = (payload: CreateTaskPayload) => {
+    createTask(payload, {
+      onSuccess: () => setIsCreateOpen(false),
+    });
+  };
+
+  const handleUpdateSubmit = (taskId: string, payload: UpdateTaskPayload) => {
+    updateTask(
+      { taskId, payload },
+      {
+        onSuccess: () => setEditingTask(null),
+      }
     );
   };
 
-  // Add a new task inline to any column
-  const handleCreateTask = (status: TaskStatus) => {
-    if (!newTaskTitle.trim()) return;
-
-    const newTask: BoardTask = {
-      id: `task-${Date.now()}`,
-      code: `DP-${106 + tasks.length}`,
-      title: newTaskTitle.trim(),
-      description: 'Newly initialized task in workspace.',
-      status,
-      priority: 'Medium',
-      tags: [{ label: 'TS', color: 'bg-blue-500/15 text-blue-300 border-blue-500/30' }],
-      subtasksDone: 0,
-      subtasksTotal: 3,
-      commentsCount: 0,
-      dueDate: 'Mar 20',
-      assigneeName: 'John',
-      assigneeAvatar:
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-    };
-
-    setTasks((prev) => [newTask, ...prev]);
-    setNewTaskTitle('');
-    setAddingToColumn(null);
+  const handleQuickStatusChange = (taskId: string, nextStatus: TaskStatus) => {
+    setInlineActionError(null);
+    setMovingTaskId(taskId);
+    updateTask(
+      { taskId, payload: { status: nextStatus } },
+      {
+        onError: (err) => {
+          setInlineActionError(
+            err.response?.data?.message || "Unable to update task status."
+          );
+        },
+        onSettled: () => setMovingTaskId(null),
+      }
+    );
   };
 
-  const filteredTasks = tasks.filter((t) =>
-    priorityFilter === 'All' ? true : t.priority === priorityFilter
-  );
-
-  const getPriorityBadgeStyle = (priority: TaskPriority) => {
-    switch (priority) {
-      case 'High':
-        return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
-      case 'Medium':
-        return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
-      case 'Low':
-        return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
-    }
+  const handleConfirmDelete = () => {
+    if (!deletingTask) return;
+    deleteTask(deletingTask._id, {
+      onSuccess: () => setDeletingTask(null),
+    });
   };
+
+  const handleCloseTaskModal = () => {
+    resetCreate();
+    resetUpdate();
+    setIsCreateOpen(false);
+    setEditingTask(null);
+  };
+
+  const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
+
+  if (!projectId) {
+    return (
+      <div className="py-20 text-center space-y-3">
+        <p className="text-sm text-zinc-400">No project selected.</p>
+        <button
+          type="button"
+          onClick={() => navigate("/dashboard")}
+          className="px-4 py-2 rounded-xl bg-purple-600 text-xs font-semibold text-white cursor-pointer"
+        >
+          Back to Projects
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div ref={boardRef} className="space-y-6">
-      {/* =========================================================
-          TOP PROJECT & GIT BRANCH CONTROL BAR
-      ========================================================= */}
-      <div className="board-top-bar flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-white/[0.07]">
-        {/* Left: Project Selector Pills + Active Branch */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 mr-2">
-            <FolderGit2 className="w-5 h-5 text-purple-400" />
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-              Project Board
-            </h1>
-          </div>
+    <div ref={pageRef} className="space-y-6 pb-10">
+      {/* Top Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => navigate("/dashboard")}
+          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#0d0b16] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white hover:border-purple-500/45 transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-purple-400" />
+          <span>Back to Projects</span>
+        </button>
 
-          {/* Project Switcher Tabs */}
-          <div className="flex items-center bg-[#110e1c] p-1 rounded-xl border border-white/[0.07]">
-            {PROJECTS.map((proj) => (
-              <button
-                key={proj.id}
-                type="button"
-                onClick={() => setSelectedProject(proj)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  selectedProject.id === proj.id
-                    ? 'bg-purple-600 text-white shadow-[0_0_15px_rgba(168,85,247,0.5)]'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {proj.name}
-              </button>
-            ))}
-          </div>
-
-          {/* Active Branch Pill */}
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-950/40 border border-purple-500/30 text-xs text-purple-200">
-            <GitBranch className="w-3.5 h-3.5 text-purple-400" />
-            <span className="font-mono text-[11px]">{selectedProject.branch}</span>
-          </div>
-        </div>
-
-        {/* Right: Priority Filter + New Task Button */}
-        <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-1 bg-[#110e1c] border border-white/[0.07] rounded-xl p-1 text-xs">
-            <Filter className="w-3.5 h-3.5 text-zinc-500 ml-2 mr-1" />
-            {(['All', 'High', 'Medium', 'Low'] as const).map((level) => (
-              <button
-                key={level}
-                type="button"
-                onClick={() => setPriorityFilter(level)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                  priorityFilter === level
-                    ? 'bg-white/10 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {level}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setAddingToColumn('todo')}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-purple-600/20 text-purple-200 border border-purple-500/50 hover:bg-purple-600 hover:text-white shadow-[0_0_20px_rgba(168,85,247,0.25)] transition-all cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Task</span>
-          </button>
-        </div>
-      </div>
-
-      {/* =========================================================
-          MAIN BOARD GRID: 3 KANBAN COLUMNS (9 Cols) + GIT PANEL (3 Cols)
-      ========================================================= */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT 9 COLUMNS: 3 KANBAN COLUMNS */}
-        <div className="xl:col-span-9 grid grid-cols-1 md:grid-cols-3 gap-4">
-          {COLUMNS.map((col) => {
-            const colTasks = filteredTasks.filter((t) => t.status === col.id);
-
-            return (
-              <div
-                key={col.id}
-                className="kanban-column rounded-2xl bg-[#0b0914] border border-white/[0.07] p-4 flex flex-col min-h-[540px]"
-              >
-                {/* Column Header */}
-                <div className="flex items-center justify-between mb-4 pb-2.5 border-b border-white/[0.05]">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${col.dotColor}`} />
-                    <h2 className="text-xs sm:text-sm font-bold text-white tracking-tight">
-                      {col.label}
-                    </h2>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/[0.06] text-zinc-300">
-                      {colTasks.length}
-                    </span>
-                  </div>
-
+        <div className="flex items-center gap-3">
+          {/* Active Project Members Strip */}
+          {members.length > 0 && (
+            <div
+              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0d0b16] border border-white/[0.08]"
+              title="Active project members"
+            >
+              <Users className="w-3.5 h-3.5 text-purple-400" />
+              <div className="flex items-center -space-x-2">
+                {members.slice(0, 5).map((member) => (
                   <button
+                    key={member.userId}
                     type="button"
-                    onClick={() => setAddingToColumn(col.id)}
-                    className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
-                    title={`Add task to ${col.label}`}
+                    onClick={() =>
+                      setAssigneeFilter((prev) =>
+                        prev === member.userId ? "ALL" : member.userId
+                      )
+                    }
+                    title={`Filter by @${member.username} (${member.role})`}
+                    className={`rounded-full transition-transform hover:scale-110 cursor-pointer ${
+                      assigneeFilter === member.userId
+                        ? "ring-2 ring-purple-400 z-10"
+                        : ""
+                    }`}
                   >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Inline Quick-Add Task Box */}
-                {addingToColumn === col.id && (
-                  <div className="mb-3 p-3 rounded-xl bg-[#141124] border border-purple-500/50 space-y-2.5">
-                    <input
-                      type="text"
-                      autoFocus
-                      value={newTaskTitle}
-                      onChange={(e) => setNewTaskTitle(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleCreateTask(col.id)}
-                      placeholder="Enter task title..."
-                      className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none"
+                    <UserAvatar
+                      src={member.avatarUrl}
+                      name={member.username}
+                      size="xs"
                     />
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAddingToColumn(null)}
-                        className="p-1 text-zinc-400 hover:text-white"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCreateTask(col.id)}
-                        className="px-2.5 py-1 rounded-lg bg-purple-600 text-[11px] font-semibold text-white hover:bg-purple-500 flex items-center gap-1"
-                      >
-                        <Check className="w-3 h-3" />
-                        Save
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Task Cards Stack */}
-                <div className="space-y-3 flex-1">
-                  {colTasks.map((task) => {
-                    const progressPercent = Math.round(
-                      (task.subtasksDone / task.subtasksTotal) * 100
-                    );
-
-                    return (
-                      <div
-                        key={task.id}
-                        className="group rounded-xl bg-[#120f1e] border border-white/[0.07] hover:border-purple-500/50 p-3.5 transition-all shadow-[0_6px_20px_rgba(0,0,0,0.4)] hover:shadow-[0_0_25px_rgba(168,85,247,0.16)] flex flex-col justify-between gap-3"
-                      >
-                        <div>
-                          {/* Top Row: Task Code + Priority Badge */}
-                          <div className="flex items-center justify-between gap-2 mb-2">
-                            <span className="font-mono text-[10px] font-semibold text-purple-300/90 bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/20">
-                              {task.code}
-                            </span>
-
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${getPriorityBadgeStyle(
-                                task.priority
-                              )}`}
-                            >
-                              {task.priority}
-                            </span>
-                          </div>
-
-                          {/* Task Title & Description */}
-                          <h3 className="text-xs sm:text-[13px] font-bold text-white group-hover:text-purple-200 transition-colors leading-snug">
-                            {task.title}
-                          </h3>
-                          <p className="text-[11px] text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
-                            {task.description}
-                          </p>
-
-                          {/* Tech Stack Pills */}
-                          <div className="flex flex-wrap items-center gap-1.5 mt-3">
-                            {task.tags.map((tag) => (
-                              <span
-                                key={tag.label}
-                                className={`px-2 py-0.5 rounded text-[10px] font-medium border ${tag.color}`}
-                              >
-                                {tag.label}
-                              </span>
-                            ))}
-
-                            {task.linkedBranch && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-zinc-800/90 text-zinc-300 border border-white/5">
-                                <GitBranch className="w-2.5 h-2.5 text-purple-400" />
-                                {task.linkedBranch}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Subtask Progress + Footer */}
-                        <div className="pt-2 border-t border-white/[0.05] space-y-2.5">
-                          {/* Mini Subtask Bar */}
-                          <div>
-                            <div className="flex items-center justify-between text-[10px] text-zinc-400 mb-1">
-                              <span>Subtasks</span>
-                              <span className="text-zinc-300 font-medium">
-                                {task.subtasksDone}/{task.subtasksTotal}
-                              </span>
-                            </div>
-                            <div className="w-full h-1 rounded-full bg-zinc-800 overflow-hidden">
-                              <div
-                                style={{ width: `${progressPercent}%` }}
-                                className="h-full rounded-full bg-gradient-to-r from-purple-500 to-indigo-400 transition-all duration-300"
-                              />
-                            </div>
-                          </div>
-
-                          {/* Assignee + Meta + Quick Advance Button */}
-                          <div className="flex items-center justify-between pt-0.5">
-                            <div className="flex items-center gap-2">
-                              <img
-                                src={task.assigneeAvatar}
-                                alt={task.assigneeName}
-                                className="w-5 h-5 rounded-full object-cover ring-1 ring-purple-500/40"
-                              />
-                              <span className="text-[10px] text-zinc-400 flex items-center gap-1">
-                                <Calendar className="w-3 h-3 text-zinc-500" />
-                                {task.dueDate}
-                              </span>
-                              <span className="text-[10px] text-zinc-400 flex items-center gap-1">
-                                <MessageSquare className="w-3 h-3 text-zinc-500" />
-                                {task.commentsCount}
-                              </span>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleAdvanceTask(task.id)}
-                              title="Move to next stage"
-                              className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-purple-600 text-zinc-300 hover:text-white transition-all cursor-pointer"
-                            >
-                              <ArrowRight className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Bottom Column Add Button */}
-                <button
-                  type="button"
-                  onClick={() => setAddingToColumn(col.id)}
-                  className="mt-4 w-full py-2 rounded-xl border border-dashed border-white/10 hover:border-purple-500/40 text-xs text-zinc-400 hover:text-purple-300 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>New Task</span>
-                </button>
+                  </button>
+                ))}
               </div>
-            );
-          })}
-        </div>
-
-        {/* =========================================================
-            RIGHT 3 COLUMNS: GIT COMMITS & OCTOKIT SYNC PANEL
-        ========================================================= */}
-        <div className="git-sync-panel xl:col-span-3 space-y-4">
-          <div className="rounded-2xl bg-[#0b0914] border border-purple-500/35 p-4 shadow-[0_0_30px_rgba(139,92,246,0.12)]">
-            <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-white/[0.06]">
-              <div className="flex items-center gap-2">
-                <GitCommit className="w-4 h-4 text-purple-400" />
-                <h2 className="text-xs sm:text-sm font-bold text-white">
-                  Git Activity &amp; Sync
-                </h2>
-              </div>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                Octokit Live
+              <span className="text-[11px] text-zinc-400 ml-1">
+                {members.length}
               </span>
             </div>
+          )}
 
-            {/* Active Pull Request Banner */}
-            <div className="p-3 rounded-xl bg-gradient-to-br from-purple-950/50 to-[#120f1e] border border-purple-500/30 mb-4">
-              <div className="flex items-center justify-between text-[11px] text-purple-300 font-semibold mb-1">
-                <span className="flex items-center gap-1.5">
-                  <GitPullRequest className="w-3.5 h-3.5 text-purple-400" />
-                  PR #42 Ready to Merge
-                </span>
-                <ExternalLink className="w-3 h-3 opacity-75" />
-              </div>
-              <p className="text-xs font-bold text-white">
-                feat: Minimax AI depth evaluation
-              </p>
-              <div className="flex items-center justify-between text-[10px] text-zinc-400 mt-2">
-                <span>All 6 checks passed</span>
-                <span className="text-emerald-400 font-medium">+312 / -48</span>
-              </div>
-            </div>
-
-            {/* Recent Commits Stream */}
-            <div className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-2.5">
-              Recent Automated Commits
-            </div>
-
-            <div className="space-y-3 relative before:absolute before:left-3.5 before:top-3 before:bottom-3 before:w-px before:bg-white/10">
-              {GIT_COMMITS.map((commit) => (
-                <div key={commit.id} className="relative pl-8">
-                  <span className="absolute left-2 top-1.5 w-3 h-3 rounded-full bg-[#131022] border-2 border-purple-400 shadow-[0_0_8px_#a855f7]" />
-
-                  <div className="p-2.5 rounded-xl bg-[#120f1e] border border-white/[0.06] space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] text-purple-300 bg-purple-500/10 px-1.5 py-0.5 rounded">
-                        {commit.hash}
-                      </span>
-                      <span className="text-[10px] text-zinc-500">
-                        {commit.timeAgo}
-                      </span>
-                    </div>
-
-                    <p className="text-xs font-medium text-zinc-200 leading-snug">
-                      {commit.message}
-                    </p>
-
-                    <div className="flex items-center justify-between pt-1">
-                      <div className="flex items-center gap-1.5">
-                        <img
-                          src={commit.authorAvatar}
-                          alt={commit.author}
-                          className="w-4 h-4 rounded-full object-cover"
-                        />
-                        <span className="text-[10px] text-zinc-400">
-                          {commit.author}
-                        </span>
-                      </div>
-
-                      {commit.verified && (
-                        <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold text-emerald-400">
-                          <CheckCircle2 className="w-2.5 h-2.5" />
-                          Verified
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          {isActiveMember && (
+            <button
+              type="button"
+              onClick={() => setIsTeamModalOpen(true)}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#131020] hover:bg-purple-600/20 text-purple-200 border border-purple-500/35 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Users className="w-3.5 h-3.5 text-purple-400" />
+              <span>{isPrivileged ? "Team & Requests" : "Team"}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Header, Scope Toggle & Filters */}
+      <section className="rounded-3xl bg-[#0c0a14] border border-purple-500/30 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
+              <KanbanSquare className="w-5 h-5 text-purple-400" />
+              <span>Project Task Board</span>
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                {pagination?.totalTasks ?? tasks.length}
+              </span>
+            </h1>
+            <p className="text-xs text-zinc-400 mt-1">
+              {isActiveMember
+                ? "Assign tasks to active project members, track priorities, and move items across stages."
+                : "Read-only public view — join this project to create or update tasks."}
+            </p>
+          </div>
+
+          {/* All Tasks vs My Assigned Tasks Switcher */}
+          {isActiveMember && (
+            <div className="inline-flex items-center bg-[#131020] p-1 rounded-xl border border-white/[0.08] self-start">
+              <button
+                type="button"
+                onClick={() => handleScopeChange("all")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  taskScope === "all"
+                    ? "bg-purple-600 text-white shadow-[0_0_12px_rgba(168,85,247,0.45)]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                All Tasks
+              </button>
+              <button
+                type="button"
+                onClick={() => handleScopeChange("mine")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  taskScope === "mine"
+                    ? "bg-purple-600 text-white shadow-[0_0_12px_rgba(168,85,247,0.45)]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Assigned to Me</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Search + Member Dropdown Filter + Priority Filter */}
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+          <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              placeholder="Search tasks by title..."
+              className="w-full rounded-xl bg-[#131020] border border-white/[0.08] pl-8 pr-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60"
+            />
+          </div>
+
+          {taskScope === "all" && (
+            <select
+              aria-label="Filter by assignee"
+              value={assigneeFilter}
+              onChange={(e) => setAssigneeFilter(e.target.value)}
+              className="rounded-xl bg-[#131020] border border-white/[0.08] px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-purple-500/60 cursor-pointer"
+            >
+              <option value="ALL" className="bg-[#0c0a14]">
+                All Assignees
+              </option>
+              <option value="UNASSIGNED" className="bg-[#0c0a14]">
+                Unassigned
+              </option>
+              {members.map((m) => (
+                <option key={m.userId} value={m.userId} className="bg-[#0c0a14]">
+                  @{m.username}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* Priority Filter (Hits Backend Query) */}
+          <div className="flex flex-wrap items-center bg-[#131020] p-1 rounded-xl border border-white/[0.07] text-[11px]">
+            {(["ALL", "URGENT", "HIGH", "MEDIUM", "LOW"] as const).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => handlePriorityChange(lvl)}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                  priorityFilter === lvl
+                    ? "bg-purple-600 text-white shadow-[0_0_10px_rgba(168,85,247,0.45)]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                {lvl === "ALL" ? "All" : lvl}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Inline Action Error */}
+      {inlineActionError && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-2xl bg-rose-500/10 border border-rose-500/40 flex items-center justify-between gap-3 text-xs text-rose-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            <span>{inlineActionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInlineActionError(null)}
+            className="text-rose-200 hover:text-white font-semibold cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Fetch Error or 4-Column Kanban Grid */}
+      {isTasksError ? (
+        <div className="rounded-3xl bg-[#0c0a14] border border-rose-500/35 p-10 text-center space-y-3">
+          <AlertCircle className="w-8 h-8 text-rose-400 mx-auto" />
+          <p className="text-sm font-semibold text-white">
+            {tasksError?.response?.data?.message || "Failed to load project tasks."}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-semibold text-white cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-start">
+            {COLUMNS.map((col) => {
+              const colTasks = tasksByStatus[col.id];
+
+              return (
+                <div
+                  key={col.id}
+                  className={`kanban-col rounded-2xl bg-[#0c0a14] border ${col.accentBorder} p-4 space-y-3.5 min-h-[420px] flex flex-col`}
+                >
+                  <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-2 h-2 rounded-full ${col.dotClass}`} />
+                      <h2 className="text-sm font-bold text-white">{col.label}</h2>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.06] text-zinc-300">
+                        {colTasks.length}
+                      </span>
+                    </div>
+
+                    {isActiveMember && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreateForColumn(col.id)}
+                        title={`Add task to ${col.label}`}
+                        className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-3 flex-1">
+                    {isTasksLoading ? (
+                      Array.from({ length: 2 }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className="h-32 rounded-2xl bg-white/[0.04] border border-white/[0.05] animate-pulse"
+                        />
+                      ))
+                    ) : colTasks.length === 0 ? (
+                      <div className="h-32 rounded-2xl border border-dashed border-white/[0.07] flex flex-col items-center justify-center text-center p-4">
+                        <p className="text-xs text-zinc-500">No tasks here</p>
+                        {isActiveMember && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCreateForColumn(col.id)}
+                            className="mt-2 text-[11px] font-semibold text-purple-300 hover:text-purple-200 cursor-pointer"
+                          >
+                            + Add task
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      colTasks.map((task) => (
+                        <TaskCard
+                          key={task._id}
+                          task={task}
+                          canEdit={canEditTask(task)}
+                          canDelete={canDeleteTask(task)}
+                          isUpdatingStatus={movingTaskId === task._id}
+                          onStatusChange={handleQuickStatusChange}
+                          onEdit={(t:any) => setEditingTask(t)}
+                          onDelete={(t:any) => setDeletingTask(t)}
+                        />
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Server-Side Pagination Footer */}
+          {pagination && pagination.totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2 text-xs text-zinc-400">
+              <span>
+                Page <strong className="text-white">{pagination.currentPage}</strong>{" "}
+                of <strong className="text-white">{pagination.totalPages}</strong> (
+                {pagination.totalTasks} tasks)
+              </span>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!pagination.hasPreviousPage}
+                  onClick={() => setPage((p) => Math.max(p - 1, 1))}
+                  className="px-3 py-1.5 rounded-xl bg-[#0d0b16] border border-white/[0.08] hover:border-purple-500/45 text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Prev</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!pagination.hasNextPage}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="px-3 py-1.5 rounded-xl bg-[#0d0b16] border border-white/[0.08] hover:border-purple-500/45 text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* CREATE / EDIT TASK MODAL */}
+      <TaskModal
+        isOpen={isCreateOpen || Boolean(editingTask)}
+        initialTask={editingTask}
+        defaultStatus={createDefaultStatus}
+        members={members}
+        isMembersLoading={isMembersLoading}
+        isSubmitting={isCreating || isUpdating}
+        serverError={
+          (createError || updateError)?.response?.data?.message ?? null
+        }
+        onClose={handleCloseTaskModal}
+        onCreateSubmit={handleCreateSubmit}
+        onUpdateSubmit={handleUpdateSubmit}
+      />
+
+      {/* CONFIRM DELETE TASK MODAL */}
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingTask)}
+        title="Delete Task"
+        itemName={deletingTask?.title}
+        requireNameMatch={false}
+        description="This task will be permanently removed from the project board."
+        isLoading={isDeleting}
+        errorMessage={deleteError?.response?.data?.message ?? null}
+        onClose={() => {
+          resetDelete();
+          setDeletingTask(null);
+        }}
+        onConfirm={handleConfirmDelete}
+      />
+      <ProjectTeamModal
+        isOpen={isTeamModalOpen}
+        projectId={projectId}
+        canManage={isPrivileged}
+        onClose={() => setIsTeamModalOpen(false)}
+      />
     </div>
   );
 };

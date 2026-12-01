@@ -20,13 +20,13 @@ import DashboardPage from '../pages/DashboardPage';
 import TaskBoardPage from '../pages/TaskBoardPage';
 import PartnerChatsPage from '../pages/PartnerChatPage';
 import ProjectDiscoveryPage from '../pages/ProjectDiscoveryPage';
-import RequestsInvitesPage from '../pages/RequestsInvitesPage';
 import SettingsPage from '../pages/SettingsPage';
 
 // 404 Page
 import NotFoundPage from '../pages/NotFoundPage';
 import { useCurrentUser } from '#/hooks/Auth/useAuth';
 import DevPilotLoader from '#/components/ui/DevPilotLoader';
+import ExploreDevelopersPage from '#/pages/ExploreDevelopersPage';
 
 // Helper that redirects any unknown path to "/404" while preserving the attempted URL
 const RedirectToNotFound: React.FC = () => {
@@ -62,10 +62,11 @@ const AppRoutes: React.FC = () => {
         <Route element={<ProtectedRoutes isAuthenticated={isAuthenticated} />}>
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/tasks" element={<TaskBoardPage />} />
-            <Route path="/chats" element={<PartnerChatsPage />} />
+            <Route path="/projects/:projectId/tasks" element={<TaskBoardPage />} />
+            <Route path="/explore" element={<ExploreDevelopersPage />} />
+            {/* <Route path="/u/:username" element={<DeveloperProfilePage />} /> */}
             <Route path="/discovery" element={<ProjectDiscoveryPage />} />
-            <Route path="/requests" element={<RequestsInvitesPage />} />
+            <Route path="/chats" element={<PartnerChatsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
         </Route>

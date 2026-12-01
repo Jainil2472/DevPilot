@@ -3,14 +3,13 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutGrid,
-  KanbanSquare,
   MessageSquare,
   Compass,
-  UserPlus,
   Settings,
   Lock,
   LogOut,
   X,
+  Users,
 } from 'lucide-react';
 import DevPilotLogo from '../ui/DevPilotLogo';
 
@@ -34,8 +33,6 @@ interface NavItem {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-  pendingRequestsCount = 3,
-  unreadChatsCount = 2,
   userName = 'John Carraher',
   userHandle = '@johncarraher',
   userAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80',
@@ -43,24 +40,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const navItems: NavItem[] = [
-    { path: '/dashboard', label: 'Projects Dashboard', icon: LayoutGrid },
-    { path: '/tasks', label: 'Task Board', icon: KanbanSquare },
-    {
-      path: '/chats',
-      label: 'Partner Chats',
-      icon: MessageSquare,
-      isEncrypted: true,
-      badgeCount: unreadChatsCount,
-    },
-    { path: '/discovery', label: 'Project Discovery', icon: Compass },
-    {
-      path: '/requests',
-      label: 'Requests & Invites',
-      icon: UserPlus,
-      badgeCount: pendingRequestsCount,
-      hasDot: pendingRequestsCount > 0,
-    },
-    { path: '/settings', label: 'Settings', icon: Settings },
+  { label: 'Projects Dashboard', path: '/dashboard', icon: LayoutGrid },
+  { label: 'Explore Developers', path: '/explore', icon: Users },
+  { label: 'Project Discovery', path: '/discovery', icon: Compass },
+  { label: 'Partner Chats', path: '/chats', icon: MessageSquare },
+  { label: 'Settings', path: '/settings', icon: Settings },
   ];
 
   return (
@@ -165,7 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Bottom User Profile */}
         <div className="p-3.5 border-t border-white/[0.06]">
-          <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#110e1c] border border-white/[0.06] hover:border-purple-500/30 transition-all">
+          <div className="flex  items-center justify-between p-2.5 rounded-xl bg-[#110e1c] border border-white/[0.06] hover:border-purple-500/30 transition-all">
             <div className="flex items-center gap-3 min-w-0">
               <div className="relative shrink-0">
                 <img
@@ -189,7 +173,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               title="Log out"
-              className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+              className="p-1.5  rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
