@@ -36,6 +36,9 @@ export const createMembershipInvitationRequestController: RequestHandler = async
         const ownerId = res.locals.userId;
         const validatedData = projectInvitationValidator.parse({projectId,userId,role,message})
 
+        console.log("hello");
+        
+
         const createRequest = await createInvitation(validatedData.projectId,ownerId,validatedData.userId,validatedData.role,validatedData.message);
         return res.status(201).json({
             success: true,

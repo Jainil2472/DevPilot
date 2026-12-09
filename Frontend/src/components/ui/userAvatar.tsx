@@ -13,13 +13,14 @@ const SIZE_MAP = {
   md: 'w-11 h-11 text-sm',
 };
 
-const getInitials = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('') || '?';
+const getInitials = (name?: string | null): string => {
+  const safeName = typeof name === "string" ? name.trim() : "";
+  if (!safeName) return "?";
+
+  const parts = safeName.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
 
 export const UserAvatar: React.FC<UserAvatarProps> = ({
   src,

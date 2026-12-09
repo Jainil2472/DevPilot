@@ -14,6 +14,7 @@ import {
   sendJoinRequest,
   sendProjectInvitation,
 } from "#/services/Membership.services";
+import type { NormalizedProjectMember } from "#/services/Membership.services";
 import type { ApiError } from "#/types/auth.types";
 import type {
   ApproveOrAcceptVariables,
@@ -21,7 +22,6 @@ import type {
   MembershipActionResponse,
   MembershipQueryParams,
   ProjectJoinRequestItem,
-  ProjectMembershipItem,
   RejectRequestVariables,
   SendInvitationVariables,
   SendJoinRequestVariables,
@@ -80,7 +80,7 @@ export function useProjectJoinRequests(
 }
 
 export function useProjectMembersList(projectId: string | undefined) {
-  return useQuery<ProjectMembershipItem[], AxiosError<ApiError>>({
+  return useQuery<NormalizedProjectMember[], AxiosError<ApiError>>({
     queryKey: membershipKeys.projectMembers(projectId ?? ""),
     queryFn: () => getProjectMembersList(projectId!),
     enabled: Boolean(projectId),
@@ -88,7 +88,6 @@ export function useProjectMembersList(projectId: string | undefined) {
     refetchOnWindowFocus: false,
   });
 }
-
 // =========================================================
 // MUTATIONS
 // =========================================================

@@ -25,13 +25,31 @@ import type {
 const REQUEST_BASE = "/project";
 const MEMBERSHIP_BASE = "/project";
 
+export interface NormalizedProjectMember {
+  _id: string;        // Membership document ID (fallback: userId)
+  userId: string;     // Always the user's 24-char ObjectId string
+  username: string;   // Always a string
+  email: string;
+  role: "OWNER" | "ADMIN" | "MEMBER";
+  status: "ACTIVE" | "LEFT" | "REMOVED";
+  avatarUrl: string | null;
+  joinedAt?: string;
+}
 // Helper to unwrap array payloads safely across Express response wrappers
-function unwrapRequestArray(raw: MembershipRequestListResponse): ProjectJoinRequestItem[] {
+
+function unwrapRequestArray(raw: any): ProjectJoinRequestItem[] {
+  if (Array.isArray(raw)) return raw;
   if (Array.isArray(raw?.data)) return raw.data;
-  if (Array.isArray(raw?.data?.requests)) return raw.data.requests;
   if (Array.isArray(raw?.data?.invitations)) return raw.data.invitations;
-  if (Array.isArray(raw?.requests)) return raw.requests;
+  if (Array.isArray(raw?.data?.incomingInvitations)) return raw.data.incomingInvitations;
+  if (Array.isArray(raw?.data?.requests)) return raw.data.requests;
+  if (Array.isArray(raw?.data?.joinRequests)) return raw.data.joinRequests;
+  if (Array.isArray(raw?.data?.sentRequests)) return raw.data.sentRequests;
   if (Array.isArray(raw?.invitations)) return raw.invitations;
+  if (Array.isArray(raw?.incomingInvitations)) return raw.incomingInvitations;
+  if (Array.isArray(raw?.requests)) return raw.requests;
+  if (Array.isArray(raw?.joinRequests)) return raw.joinRequests;
+  if (Array.isArray(raw?.sentRequests)) return raw.sentRequests;
   return [];
 }
 
@@ -191,13 +209,54 @@ export async function getProjectJoinRequests(
   return unwrapRequestArray(response.data);
 }
 
+
 // GET /:projectId/members
 export async function getProjectMembersList(
   projectId: string
-): Promise<ProjectMembershipItem[]> {
+): Promise<NormalizedProjectMember[]> {
   const { projectId: validProjectId } = projectIdParamSchema.parse({ projectId });
   const response = await api.get<ProjectMembersListResponse>(
     `${MEMBERSHIP_BASE}/${validProjectId}/members`
   );
-  return unwrapMemberArray(response.data);
+
+  const rawList = unwrapMemberArray(response.data);
+
+  return rawList
+    .map((raw: any): NormalizedProjectMember | null => {
+      const userObj =
+        typeof raw?.userId === "object" && raw.userId !== null
+          ? raw.userId
+          : typeof raw?.user === "object" && raw.user !== null
+          ? raw.user
+          : null;
+
+      // Always extract the USER id first, never the membership doc _id
+      const userId = String(
+        (typeof raw?.userId === "string" ? raw.userId : userObj?._id) ??
+          (typeof raw?.user === "string" ? raw.user : "") ??
+          ""
+      );
+
+      if (!userId) return null;
+
+      return {
+        _id: String(raw?._id ?? userId),
+        userId,
+        username: String(
+          userObj?.username ?? raw?.username ?? userObj?.name ?? "member"
+        ),
+        email: String(userObj?.email ?? raw?.email ?? ""),
+        role: String(raw?.role ?? "MEMBER").toUpperCase() as
+          | "OWNER"
+          | "ADMIN"
+          | "MEMBER",
+        status: String(raw?.status ?? "ACTIVE").toUpperCase() as
+          | "ACTIVE"
+          | "LEFT"
+          | "REMOVED",
+        avatarUrl: userObj?.avatarUrl ?? raw?.avatarUrl ?? null,
+        joinedAt: raw?.joinedAt,
+      };
+    })
+    .filter((m): m is NormalizedProjectMember => m !== null);
 }

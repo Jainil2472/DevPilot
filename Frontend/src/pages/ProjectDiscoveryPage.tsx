@@ -1,650 +1,631 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useOutletContext } from 'react-router-dom';
-import gsap from 'gsap';
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useNavigate, useOutletContext } from "react-router-dom";
+import gsap from "gsap";
 import {
   Compass,
-  Sparkles,
   Search,
-  GitBranch,
-  Star,
-  Users,
-  Check,
-  UserPlus,
-  ArrowUpRight,
-  Code2,
-  Flame,
+  Globe,
   Clock,
-  ShieldCheck,
-  Lock,
-  Filter,
-} from 'lucide-react';
+  Send,
+  KanbanSquare,
+  ChevronDown,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
+  CheckCircle2,
+  Ban,
+  Crown,
+  X,
+  FolderGit2,
+} from "lucide-react";
+import { useCurrentUser } from "#/hooks/Auth/useAuth";
+import { useProjectDiscoveryList } from "#/hooks/discovery/useProjectDiscovery";
+import {
+  useSentJoinRequests,
+  useSendJoinRequest,
+  useCancelJoinRequest,
+} from "#/hooks/membership/useMembership";
+import { UserAvatar } from "#/components/ui/userAvatar";
+import ProjectCardSkeleton from "#/components/ui/ProjectCardSkeleton";
+import type {
+  DiscoveryProjectItem,
+  DiscoveryProjectOwner,
+} from "#/types/projectDiscovery.types";
 
-// --- TypeScript Interfaces ---
 interface OutletContextType {
   globalSearch?: string;
 }
 
-interface TechBadge {
-  label: string;
-  colorClass: string;
-}
-
-interface DiscoverProject {
-  id: string;
-  name: string;
-  ownerHandle: string;
-  ownerAvatar: string;
-  description: string;
-  category: 'Trending' | 'Needs Partners' | 'AI & WebSockets';
-  lookingForRole: string;
-  openSpots: number;
-  stars: number;
-  activeBranch: string;
-  accentGradient: string;
-  tags: TechBadge[];
-  updatedAgo: string;
-}
-
-interface DiscoverDeveloper {
-  id: string;
-  name: string;
-  handle: string;
-  specialty: string;
-  avatar: string;
-  online: boolean;
-  skills: string[];
-  matchScore: number;
-}
-
-// --- Initial DevPilot Discovery Data ---
-const TECH_FILTERS = [
-  'All',
-  'TypeScript',
-  'React',
-  'Node.js',
-  'MongoDB',
-  'Docker',
-  'WebSockets',
-] as const;
-
-type TechFilterType = (typeof TECH_FILTERS)[number];
-
-const DISCOVER_PROJECTS: DiscoverProject[] = [
-  {
-    id: 'ai-sandbox',
-    name: 'AI Sandbox',
-    ownerHandle: '@marcusvance',
-    ownerAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
-    description:
-      'Multi-agent code execution sandbox with containerized TypeScript workers and live AST streaming.',
-    category: 'Trending',
-    lookingForRole: 'Backend Node.js & Docker Engineer',
-    openSpots: 2,
-    stars: 148,
-    activeBranch: 'feat/docker-runner',
-    accentGradient: 'from-purple-500 via-fuchsia-500 to-indigo-500',
-    tags: [
-      { label: 'TypeScript', colorClass: 'bg-blue-500/15 text-blue-300 border-blue-500/30' },
-      { label: 'Node.js', colorClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-      { label: 'Docker', colorClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' },
-    ],
-    updatedAgo: '24m ago',
-  },
-  {
-    id: 'pulse-metrics',
-    name: 'PulseDB Telemetry',
-    ownerHandle: '@elenarostova',
-    ownerAvatar:
-      'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80',
-    description:
-      'Real-time MongoDB aggregation visualizer and slow-query profiler with glassmorphic dashboard charts.',
-    category: 'Needs Partners',
-    lookingForRole: 'React + Tailwind UI Developer',
-    openSpots: 1,
-    stars: 92,
-    activeBranch: 'main',
-    accentGradient: 'from-emerald-400 via-teal-500 to-cyan-500',
-    tags: [
-      { label: 'React', colorClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
-      { label: 'MongoDB', colorClass: 'bg-green-500/15 text-green-300 border-green-500/30' },
-      { label: 'TypeScript', colorClass: 'bg-blue-500/15 text-blue-300 border-blue-500/30' },
-    ],
-    updatedAgo: '1h ago',
-  },
-  {
-    id: 'synapse-rtc',
-    name: 'Synapse Canvas RTC',
-    ownerHandle: '@jadonsann',
-    ownerAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
-    description:
-      'Low-latency collaborative system architecture whiteboard with CRDT state sync and E2E voice rooms.',
-    category: 'AI & WebSockets',
-    lookingForRole: 'WebSockets & State Sync Partner',
-    openSpots: 3,
-    stars: 215,
-    activeBranch: 'feat/crdt-canvas',
-    accentGradient: 'from-indigo-500 via-purple-500 to-pink-500',
-    tags: [
-      { label: 'WebSockets', colorClass: 'bg-purple-500/15 text-purple-300 border-purple-500/30' },
-      { label: 'React', colorClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
-      { label: 'TypeScript', colorClass: 'bg-blue-500/15 text-blue-300 border-blue-500/30' },
-    ],
-    updatedAgo: '3h ago',
-  },
-  {
-    id: 'git-sentinel',
-    name: 'GitSentinel Webhook CLI',
-    ownerHandle: '@senashae',
-    ownerAvatar:
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80',
-    description:
-      'Automated PR security scanner and Octokit commit validator with zero-config Docker deployment.',
-    category: 'Needs Partners',
-    lookingForRole: 'Full-Stack TypeScript Contributor',
-    openSpots: 2,
-    stars: 84,
-    activeBranch: 'release/v1.2',
-    accentGradient: 'from-amber-400 via-orange-500 to-rose-500',
-    tags: [
-      { label: 'Node.js', colorClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-      { label: 'Docker', colorClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' },
-      { label: 'MongoDB', colorClass: 'bg-green-500/15 text-green-300 border-green-500/30' },
-    ],
-    updatedAgo: '6h ago',
-  },
+const POPULAR_STACK_FILTERS = [
+  "All",
+  "TypeScript",
+  "React",
+  "Node.js",
+  "Next.js",
+  "Docker",
+  "MongoDB",
+  "Python",
+  "Java",
 ];
 
-// Matches "Developer Discovery" from Reference Image 1 (Jadon Sann, Sena Shae, etc.)
-const DISCOVER_DEVELOPERS: DiscoverDeveloper[] = [
-  {
-    id: 'dev-1',
-    name: 'Jadon Sann',
-    handle: '@jadonsann',
-    specialty: 'Distributed Systems & TS',
-    avatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=120&auto=format&fit=crop&q=80',
-    online: true,
-    skills: ['TS', 'Node', 'WebSockets'],
-    matchScore: 98,
-  },
-  {
-    id: 'dev-2',
-    name: 'Sena Shae',
-    handle: '@senashae',
-    specialty: 'React, GSAP & UI Architecture',
-    avatar:
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=120&auto=format&fit=crop&q=80',
-    online: true,
-    skills: ['React', 'Tailwind', 'GSAP'],
-    matchScore: 94,
-  },
-  {
-    id: 'dev-3',
-    name: 'Marcus Vance',
-    handle: '@marcusvance',
-    specialty: 'Docker & Microservices',
-    avatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=120&auto=format&fit=crop&q=80',
-    online: false,
-    skills: ['Docker', 'MongoDB', 'Express'],
-    matchScore: 91,
-  },
-  {
-    id: 'dev-4',
-    name: 'Elena Rostova',
-    handle: '@elenarostova',
-    specialty: 'Database & API Security',
-    avatar:
-      'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=120&auto=format&fit=crop&q=80',
-    online: true,
-    skills: ['MongoDB', 'Zod', 'TS'],
-    matchScore: 89,
-  },
-];
+const STATUS_STYLES: Record<string, string> = {
+  PLANNING: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+  ACTIVE: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+  IN_PROGRESS: "bg-purple-500/15 text-purple-300 border-purple-500/30",
+  COMPLETED: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+};
+
+const getOwnerObj = (
+  owner: DiscoveryProjectItem["ownerId"]
+): DiscoveryProjectOwner | null =>
+  typeof owner === "object" && owner !== null ? owner : null;
+
+const getOwnerId = (owner: DiscoveryProjectItem["ownerId"]): string =>
+  typeof owner === "string" ? owner : owner?._id ?? "";
+
+const formatShortDate = (iso?: string) => {
+  if (!iso) return "Recently updated";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Recently updated";
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+};
 
 const ProjectDiscoveryPage: React.FC = () => {
+  const navigate = useNavigate();
   const outletContext = useOutletContext<OutletContextType | undefined>();
-  const globalSearch = outletContext?.globalSearch ?? '';
+  const globalSearch = outletContext?.globalSearch ?? "";
 
-  // Interactive Filters & States
-  const [selectedTech, setSelectedTech] = useState<TechFilterType>('All');
-  const [localSearch, setLocalSearch] = useState<string>('');
-  const [requestedIds, setRequestedIds] = useState<string[]>([]);
-  const [followedDevs, setFollowedDevs] = useState<string[]>(['dev-2']);
+  const [localSearch, setLocalSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [selectedTech, setSelectedTech] = useState("All");
+  const [joinTarget, setJoinTarget] = useState<DiscoveryProjectItem | null>(null);
+  const [joinMessage, setJoinMessage] = useState("");
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
-  // GSAP Scope Ref
-  const discoveryRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const hasAnimatedRef = useRef(false);
 
-  // Filter projects by search input + selected tech pill
-  const effectiveQuery = (localSearch || globalSearch).toLowerCase();
-  const filteredProjects = DISCOVER_PROJECTS.filter((project) => {
-    const matchesTech =
-      selectedTech === 'All' ||
-      project.tags.some((t) => t.label.toLowerCase() === selectedTech.toLowerCase());
+  const rawSearch = (localSearch || globalSearch).trim();
 
-    const matchesSearch =
-      project.name.toLowerCase().includes(effectiveQuery) ||
-      project.description.toLowerCase().includes(effectiveQuery) ||
-      project.lookingForRole.toLowerCase().includes(effectiveQuery);
-
-    return matchesTech && matchesSearch;
-  });
-
-  // 1. SAFE GSAP ENTRANCE & FILTER RE-ANIMATION
+  // Debounce search query before triggering backend fetch
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(rawSearch);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [rawSearch]);
+
+  // --- Current User ---
+  const { data: currentUserRes } = useCurrentUser();
+  const currentUserId =
+    (currentUserRes?.data as { _id?: string } | undefined)?._id ?? "";
+
+  // --- Discovery Infinite Query ---
+  const {
+    data: discoveryData,
+    isPending: isDiscoveryLoading,
+    isError: isDiscoveryError,
+    error: discoveryError,
+    refetch: refetchDiscovery,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useProjectDiscoveryList(10, debouncedSearch);
+
+  // --- Membership Request Hooks ---
+  const { data: sentRequests = [] } = useSentJoinRequests();
+  const sendJoinMutation = useSendJoinRequest();
+  const cancelJoinMutation = useCancelJoinRequest();
+
+  // Map projectId -> pending requestId so cards know exact pending status
+  const pendingRequestByProjectId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const req of sentRequests) {
+      if (req.status !== "PENDING") continue;
+      const pid =
+        typeof req.projectId === "string" ? req.projectId : req.projectId?._id;
+      if (pid) map.set(pid, req._id);
+    }
+    return map;
+  }, [sentRequests]);
+
+  // Flatten paginated discovery projects
+  const projects = useMemo<DiscoveryProjectItem[]>(() => {
+    const pages = discoveryData?.pages ?? [];
+    return pages.flatMap((page:any) => page?.projects ?? []);
+  }, [discoveryData]);
+
+  const latestPagination = useMemo(() => {
+    const pages = discoveryData?.pages ?? [];
+    return pages[pages.length - 1]?.pagination;
+  }, [discoveryData]);
+
+  const totalProjects = latestPagination?.totalProjects ?? projects.length;
+
+  // Case-insensitive client filter for tech stack pills
+  const filteredProjects = useMemo(() => {
+    if (selectedTech === "All") return projects;
+    const needle = selectedTech.toLowerCase();
+    return projects.filter((project) =>
+      (project.techStack ?? []).some((tech:any) => tech.toLowerCase() === needle)
+    );
+  }, [projects, selectedTech]);
+
+  // One-time entrance animation
+  useEffect(() => {
+    if (isDiscoveryLoading || projects.length === 0 || hasAnimatedRef.current) {
+      return;
+    }
+    hasAnimatedRef.current = true;
+
     const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
-
-      // Top Hero & Filter Bar
-      tl.fromTo(
-        '.discovery-header-block',
-        { y: -15, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.45, stagger: 0.08, clearProps: 'transform' }
-      )
-        // Project Cards Grid
-        .fromTo(
-          '.discover-project-card',
-          { y: 24, opacity: 0, scale: 0.98 },
-          {
-            y: 0,
-            opacity: 1,
-            scale: 1,
-            duration: 0.5,
-            stagger: 0.08,
-            clearProps: 'transform,scale',
-          },
-          '-=0.25'
-        )
-        // Right Column Widgets (Developer Discovery + Partner Network)
-        .fromTo(
-          '.discovery-right-widget',
-          { x: 20, opacity: 0 },
-          { x: 0, opacity: 1, duration: 0.5, stagger: 0.12, clearProps: 'transform' },
-          '-=0.4'
-        );
-
-      // Continuous subtle pulse on Partner Network constellation nodes
-      gsap.to('.network-constellation-node', {
-        scale: 1.14,
-        duration: 1.8,
-        repeat: -1,
-        yoyo: true,
-        stagger: 0.25,
-        ease: 'sine.inOut',
-      });
-    }, discoveryRef);
+      gsap.fromTo(
+        ".discovery-card",
+        { y: 20, opacity: 0, scale: 0.98 },
+        {
+          y: 0,
+          opacity: 1,
+          scale: 1,
+          duration: 0.45,
+          stagger: 0.05,
+          ease: "power3.out",
+          clearProps: "transform,scale",
+        }
+      );
+    }, pageRef);
 
     return () => ctx.revert();
-  }, [selectedTech]);
+  }, [isDiscoveryLoading, projects.length]);
 
-  // Toggle "Request to Join" on a project card with a tactile GSAP button pop
-  const handleToggleJoinRequest = (
-    projectId: string,
-    e: React.MouseEvent<HTMLButtonElement>
-  ) => {
-    gsap.fromTo(
-      e.currentTarget,
-      { scale: 0.92 },
-      { scale: 1, duration: 0.25, ease: 'back.out(2)' }
-    );
+  // --- Handlers ---
+  const handleConfirmSendRequest = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!joinTarget) return;
 
-    setRequestedIds((prev) =>
-      prev.includes(projectId)
-        ? prev.filter((id) => id !== projectId)
-        : [...prev, projectId]
+    setFeedback(null);
+    sendJoinMutation.mutate(
+      {
+        projectId: joinTarget._id,
+        message: joinMessage.trim() || undefined,
+      },
+      {
+        onSuccess: (res) => {
+          setFeedback({
+            type: "success",
+            text:
+              res.message || `Join request sent for "${joinTarget.name}".`,
+          });
+          setJoinTarget(null);
+          setJoinMessage("");
+        },
+        onError: (err) => {
+          setFeedback({
+            type: "error",
+            text:
+              err.response?.data?.message || "Failed to send join request.",
+          });
+        },
+      }
     );
   };
 
-  // Toggle "Follow / Following" on a developer row
-  const handleToggleFollow = (devId: string) => {
-    setFollowedDevs((prev) =>
-      prev.includes(devId) ? prev.filter((id) => id !== devId) : [...prev, devId]
+  const handleCancelRequest = (requestId: string, projectName: string) => {
+    setFeedback(null);
+    cancelJoinMutation.mutate(
+      { requestId },
+      {
+        onSuccess: (res) => {
+          setFeedback({
+            type: "success",
+            text:
+              res.message || `Cancelled join request for "${projectName}".`,
+          });
+        },
+        onError: (err) => {
+          setFeedback({
+            type: "error",
+            text:
+              err.response?.data?.message || "Could not cancel join request.",
+          });
+        },
+      }
     );
   };
 
   return (
-    <div
-      ref={discoveryRef}
-      className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-start"
-    >
-      {/* =========================================================
-          LEFT / CENTER COLUMN (8 Cols): OPEN PROJECTS MARKETPLACE
-      ========================================================= */}
-      <div className="xl:col-span-8 space-y-6">
-        {/* Top Discovery Hero Banner */}
-        <div className="discovery-header-block relative rounded-2xl bg-gradient-to-br from-[#16102b] via-[#0e0b1a] to-[#090812] border border-purple-500/30 p-6 overflow-hidden shadow-[0_15px_40px_rgba(0,0,0,0.5)]">
-          <div className="absolute -right-10 -top-10 w-60 h-60 rounded-full bg-purple-600/20 blur-3xl pointer-events-none" />
+    <div ref={pageRef} className="space-y-6 pb-12">
+      {/* HERO HEADER + SEARCH + TECH STACK FILTERS */}
+      <section className="relative rounded-3xl bg-gradient-to-br from-[#140f26] via-[#0d0b18] to-[#090812] border border-purple-500/30 p-6 sm:p-7 overflow-hidden shadow-[0_14px_40px_rgba(0,0,0,0.45)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 rounded-full bg-purple-600/20 blur-3xl"
+        />
 
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="max-w-xl">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-[11px] font-semibold text-purple-300 mb-2.5">
-                <Compass className="w-3.5 h-3.5 text-purple-400" />
-                <span>Collaboration Engine • Discovery</span>
-              </div>
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-[11px] font-semibold text-purple-300 mb-2">
+              <Compass className="w-3.5 h-3.5 text-purple-400" />
+              <span>Public Workspaces</span>
+            </div>
 
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                Discover Projects &amp; Partners
+            <div className="flex items-center gap-3">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                Project Discovery
               </h1>
-              <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 leading-relaxed">
-                Explore open repositories seeking collaborators, match with verified
-                developers, and join active sprint boards in real-time.
-              </p>
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                {totalProjects}
+              </span>
             </div>
 
-            {/* Quick Search Input inside Discovery */}
-            <div className="w-full md:w-64 shrink-0">
-              <div className="relative">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={localSearch}
-                  onChange={(e) => setLocalSearch(e.target.value)}
-                  placeholder="Filter by role or repo..."
-                  className="w-full rounded-xl bg-[#090710]/90 border border-white/[0.1] pl-10 pr-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60 transition-colors"
-                />
-              </div>
-            </div>
+            <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+              Explore open developer builds, inspect their public boards, and request to join a team.
+            </p>
+          </div>
+
+          {/* Search Input */}
+          <div className="relative w-full lg:w-80">
+            <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              placeholder="Search public projects..."
+              className="w-full rounded-2xl bg-[#090710]/90 border border-white/[0.09] pl-10 pr-4 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60 transition-colors"
+            />
           </div>
         </div>
 
-        {/* Tech Stack Filter Bar */}
-        <div className="discovery-header-block flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <span className="text-xs text-zinc-400 flex items-center gap-1 mr-1 shrink-0">
-              <Filter className="w-3.5 h-3.5 text-purple-400" />
-              <span>Stack:</span>
-            </span>
-
-            {TECH_FILTERS.map((tech) => (
-              <button
-                key={tech}
-                type="button"
-                onClick={() => setSelectedTech(tech)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                  selectedTech === tech
-                    ? 'bg-purple-600 text-white shadow-[0_0_15px_rgba(168,85,247,0.5)]'
-                    : 'bg-[#0d0b16] text-zinc-400 border border-white/[0.07] hover:text-zinc-200 hover:border-purple-500/30'
-                }`}
-              >
-                {tech}
-              </button>
-            ))}
-          </div>
-
-          <span className="text-xs text-zinc-400">
-            Showing <strong className="text-white">{filteredProjects.length}</strong> open
-            projects
-          </span>
+        {/* Tech Stack Filter Pills */}
+        <div className="relative z-10 flex flex-wrap items-center gap-2 mt-5 pt-4 border-t border-white/[0.06]">
+          {POPULAR_STACK_FILTERS.map((tech) => (
+            <button
+              key={tech}
+              type="button"
+              onClick={() => setSelectedTech(tech)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                selectedTech === tech
+                  ? "bg-purple-600 text-white border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.45)]"
+                  : "bg-[#110e1c] text-zinc-400 border-white/[0.07] hover:text-white hover:border-purple-500/40"
+              }`}
+            >
+              {tech}
+            </button>
+          ))}
         </div>
+      </section>
 
-        {/* Open Projects 2-Column Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* FEEDBACK BANNER */}
+      {feedback && (
+        <div
+          role="alert"
+          className={`px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 text-xs ${
+            feedback.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300"
+              : "bg-rose-500/10 border-rose-500/40 text-rose-300"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {feedback.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="font-semibold hover:text-white cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* PROJECTS GRID */}
+      {isDiscoveryError ? (
+        <div className="rounded-3xl bg-[#0d0b16] border border-rose-500/35 p-10 text-center space-y-3">
+          <AlertCircle className="w-8 h-8 text-rose-400 mx-auto" />
+          <p className="text-sm font-semibold text-white">
+            {discoveryError?.response?.data?.message ||
+              "Failed to load public projects."}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetchDiscovery()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-semibold text-white cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : isDiscoveryLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+          <ProjectCardSkeleton count={6} variant="dashboard" />
+        </div>
+      ) : filteredProjects.length === 0 ? (
+        <div className="rounded-3xl bg-[#0d0b16] border border-white/[0.07] py-16 text-center space-y-2">
+          <FolderGit2 className="w-8 h-8 text-zinc-600 mx-auto" />
+          <p className="text-sm font-semibold text-white">
+            No matching public projects found
+          </p>
+          <p className="text-xs text-zinc-400">
+            Try clearing your search or selecting another tech stack filter.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {filteredProjects.map((project) => {
-            const isRequested = requestedIds.includes(project.id);
+            const owner = getOwnerObj(project.ownerId);
+            const ownerId = getOwnerId(project.ownerId);
+            const isOwner = Boolean(currentUserId) && ownerId === currentUserId;
+            const pendingRequestId = pendingRequestByProjectId.get(project._id);
+            const isCancellingThis =
+              cancelJoinMutation.isPending &&
+              cancelJoinMutation.variables?.requestId === pendingRequestId;
+
+            const techStack = project.techStack ?? [];
+            const visibleTech = techStack.slice(0, 6);
+            const extraTechCount = Math.max(techStack.length - 6, 0);
+            const statusKey = (project.status ?? "PLANNING").toUpperCase();
 
             return (
               <div
-                key={project.id}
-                className="discover-project-card group relative rounded-2xl bg-[#0d0b16] border border-white/[0.08] hover:border-purple-500/50 p-5 flex flex-col justify-between transition-[border-color,box-shadow,background-color] duration-300 shadow-[0_10px_30px_rgba(0,0,0,0.45)] hover:shadow-[0_0_30px_rgba(139,92,246,0.2)] overflow-hidden"
+                key={project._id}
+                className="discovery-card group relative min-h-[300px] rounded-3xl bg-[#0d0b16] border border-white/[0.08] hover:border-purple-500/55 p-6 flex flex-col justify-between transition-[border-color,box-shadow,transform] duration-300 shadow-[0_12px_36px_rgba(0,0,0,0.45)] hover:shadow-[0_0_36px_rgba(139,92,246,0.22)] hover:-translate-y-1 overflow-hidden"
               >
-                {/* Top Gradient Highlight Bar */}
-                <div
-                  className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${project.accentGradient}`}
-                />
+                {/* Top Gradient Strip */}
+                <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-purple-500 via-fuchsia-500 to-indigo-500 opacity-75 group-hover:opacity-100 transition-opacity" />
 
-                <div>
-                  {/* Owner Row + Star Count */}
-                  <div className="flex items-center justify-between gap-2 mb-3 pt-1">
-                    <div className="flex items-center gap-2">
-                      <img
-                        src={project.ownerAvatar}
-                        alt={project.ownerHandle}
-                        className="w-6 h-6 rounded-full object-cover border border-purple-500/40"
-                      />
-                      <span className="text-xs text-zinc-400 font-medium">
-                        {project.ownerHandle}
-                      </span>
-                    </div>
+                {/* TOP BODY */}
+                <div className="space-y-3.5 pt-1">
+                  {/* Badges Row */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border ${
+                        STATUS_STYLES[statusKey] ??
+                        "bg-zinc-800 text-zinc-300 border-white/10"
+                      }`}
+                    >
+                      {statusKey.replace("_", " ")}
+                    </span>
 
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/25">
-                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                        {project.stars}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                        {project.openSpots} {project.openSpots === 1 ? 'spot' : 'spots'} left
-                      </span>
-                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                      <Globe className="w-3 h-3" />
+                      Public
+                    </span>
                   </div>
 
-                  {/* Project Title & Description */}
-                  <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-purple-300 transition-colors flex items-center gap-1.5">
-                    <span>{project.name}</span>
-                    <ArrowUpRight className="w-4 h-4 text-zinc-500 group-hover:text-purple-400 transition-colors" />
-                  </h3>
-
-                  <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed line-clamp-2">
-                    {project.description}
-                  </p>
-
-                  {/* "Looking For" Role Highlight Box */}
-                  <div className="mt-3.5 p-2.5 rounded-xl bg-[#131022] border border-purple-500/25 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Code2 className="w-4 h-4 text-purple-400 shrink-0" />
-                      <div className="truncate">
-                        <span className="text-[10px] uppercase tracking-wider text-zinc-400 block">
-                          Seeking Partner Role
-                        </span>
-                        <span className="text-xs font-semibold text-purple-200 truncate block">
-                          {project.lookingForRole}
-                        </span>
-                      </div>
-                    </div>
+                  {/* Name & Description */}
+                  <div>
+                    <h2 className="text-lg font-extrabold text-white group-hover:text-purple-200 transition-colors line-clamp-1">
+                      {project.name}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 line-clamp-3 leading-relaxed">
+                      {project.description}
+                    </p>
                   </div>
 
-                  {/* Tech Stack Pills + Active Branch */}
-                  <div className="flex flex-wrap items-center gap-1.5 mt-3.5">
-                    {project.tags.map((tag) => (
+                  {/* Tech Stack Tags */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {visibleTech.map((tech:any) => (
                       <span
-                        key={tag.label}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${tag.colorClass}`}
+                        key={tech}
+                        className="px-2.5 py-0.5 rounded-lg text-[11px] font-semibold bg-purple-500/15 text-purple-200 border border-purple-500/30"
                       >
-                        {tag.label}
+                        {tech}
                       </span>
                     ))}
-
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono bg-white/[0.04] text-zinc-300 border border-white/[0.07]">
-                      <GitBranch className="w-2.5 h-2.5 text-purple-400" />
-                      {project.activeBranch}
-                    </span>
+                    {extraTechCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-white/[0.05] text-zinc-400 border border-white/[0.08]">
+                        +{extraTechCount} more
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {/* Card Footer: Updated Time + Interactive Join Request Button */}
-                <div className="pt-4 mt-4 border-t border-white/[0.06] flex items-center justify-between gap-3">
-                  <span className="text-[11px] text-zinc-500 flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    Active {project.updatedAgo}
-                  </span>
+                {/* FOOTER: OWNER + DATE + ACTIONS */}
+                <div className="pt-5 mt-5 border-t border-white/[0.06] space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (owner?.username) navigate(`/u/${owner.username}`);
+                      }}
+                      className="flex items-center gap-2 min-w-0 hover:opacity-90 cursor-pointer text-left"
+                    >
+                      <UserAvatar
+                        src={owner?.avatarUrl}
+                        name={owner?.username || "Owner"}
+                        size="xs"
+                      />
+                      <span className="text-xs font-semibold text-zinc-200 truncate">
+                        @{owner?.username || "developer"}
+                      </span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={(e) => handleToggleJoinRequest(project.id, e)}
-                    className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      isRequested
-                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
-                        : 'bg-gradient-to-r from-purple-500 to-indigo-600 text-white shadow-[0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110'
-                    }`}
-                  >
-                    {isRequested ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                        <span>Request Sent</span>
-                      </>
+                    <span className="text-[11px] text-zinc-500 inline-flex items-center gap-1 shrink-0">
+                      <Clock className="w-3 h-3" />
+                      {formatShortDate(project.updatedAt ?? project.createdAt)}
+                    </span>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex items-center gap-2">
+                   
+
+                    {isOwner ? (
+                      <span className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-300 border border-purple-500/30 inline-flex items-center justify-center gap-1.5">
+                        <Crown className="w-3.5 h-3.5" />
+                        <span>Your Project</span>
+                      </span>
+                    ) : pendingRequestId ? (
+                      <button
+                        type="button"
+                        disabled={isCancellingThis}
+                        onClick={() =>
+                          handleCancelRequest(pendingRequestId, project.name)
+                        }
+                        className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-amber-500/15 hover:bg-rose-500/20 text-amber-300 hover:text-rose-300 border border-amber-500/35 hover:border-rose-500/40 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {isCancellingThis ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Ban className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isCancellingThis ? "Cancelling..." : "Pending · Cancel"}
+                        </span>
+                      </button>
                     ) : (
-                      <>
-                        <UserPlus className="w-3.5 h-3.5" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setJoinTarget(project);
+                          setJoinMessage("");
+                        }}
+                        className="flex-1 py-2 px-3.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500 via-purple-600 to-indigo-600 text-white shadow-[0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 inline-flex items-center justify-center gap-1.5 transition-[filter] cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
                         <span>Request to Join</span>
-                      </>
+                      </button>
                     )}
-                  </button>
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
-      </div>
+      )}
 
-      {/* =========================================================
-          RIGHT COLUMN (4 Cols): DEVELOPER DISCOVERY & NETWORK GRAPH
-      ========================================================= */}
-      <div className="xl:col-span-4 space-y-5">
-        {/* WIDGET 1: Developer Discovery (Matches Reference Image 1) */}
-        <div className="discovery-right-widget rounded-2xl bg-[#0d0b16] border border-purple-500/35 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
-          <div className="flex items-center justify-between mb-1">
-            <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-              <span>Developer Discovery</span>
-              <Sparkles className="w-4 h-4 text-purple-400" />
-            </h2>
-            <span className="text-[11px] text-purple-300 font-medium">
-              Top Matches
-            </span>
-          </div>
-          <p className="text-xs text-zinc-400 mb-4">
-            Recommended partners based on your TypeScript &amp; React stack
-          </p>
+      {/* INFINITE PAGINATION FOOTER */}
+      {!isDiscoveryLoading && !isDiscoveryError && projects.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 text-xs text-zinc-400">
+          <span>
+            Showing <strong className="text-white">{filteredProjects.length}</strong>{" "}
+            of <strong className="text-white">{totalProjects}</strong> public projects
+            {latestPagination && latestPagination.totalPages > 1 && (
+              <span className="text-zinc-500 ml-1.5">
+                (Page {latestPagination.currentPage} of {latestPagination.totalPages})
+              </span>
+            )}
+          </span>
 
-          <div className="space-y-3">
-            {DISCOVER_DEVELOPERS.map((dev) => {
-              const isFollowing = followedDevs.includes(dev.id);
-
-              return (
-                <div
-                  key={dev.id}
-                  className="p-3 rounded-xl bg-[#131020] hover:bg-[#171327] border border-white/[0.05] transition-colors space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="relative shrink-0">
-                        <img
-                          src={dev.avatar}
-                          alt={dev.name}
-                          className="w-9 h-9 rounded-full object-cover border border-purple-500/40"
-                        />
-                        <span
-                          className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-[#131020] ${
-                            dev.online ? 'bg-emerald-400' : 'bg-zinc-600'
-                          }`}
-                        />
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-white truncate">
-                            {dev.name}
-                          </span>
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-purple-500/20 text-purple-300">
-                            {dev.matchScore}% match
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-400 truncate">
-                          {dev.specialty}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleFollow(dev.id)}
-                      className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
-                        isFollowing
-                          ? 'bg-purple-600/25 text-purple-200 border border-purple-500/50'
-                          : 'bg-zinc-800 text-zinc-200 border border-white/10 hover:border-purple-500 hover:text-white'
-                      }`}
-                    >
-                      {isFollowing ? 'Following' : 'Follow'}
-                    </button>
-                  </div>
-
-                  {/* Mini Skill Pills */}
-                  <div className="flex items-center gap-1.5 pt-0.5">
-                    {dev.skills.map((skill) => (
-                      <span
-                        key={skill}
-                        className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#0b0914] text-zinc-300 border border-white/[0.05]"
-                      >
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* WIDGET 2: Partner Networks Constellation Card (Matches Reference Image 3) */}
-        <div className="discovery-right-widget rounded-2xl bg-[#0d0b16] border border-white/[0.08] p-5 shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-sm font-bold text-white">Partner Networks</h2>
-            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 font-semibold">
-              <Flame className="w-3 h-3" />
-              24 Active Rooms
-            </span>
-          </div>
-          <p className="text-xs text-zinc-400 mb-3">
-            Live encrypted collaboration graph across your stack
-          </p>
-
-          {/* Interactive SVG Constellation Box */}
-          <div className="relative h-40 w-full rounded-xl bg-[#110e1d] border border-purple-500/30 overflow-hidden flex items-center justify-center">
-            <svg
-              viewBox="0 0 240 140"
-              className="absolute inset-0 w-full h-full stroke-purple-500/30"
-              strokeWidth="1.2"
-              fill="none"
+          {hasNextPage && (
+            <button
+              type="button"
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="px-4 py-2 rounded-xl bg-[#120e22] hover:bg-purple-600/25 border border-purple-500/40 text-purple-200 font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <line x1="45" y1="45" x2="115" y2="25" />
-              <line x1="115" y1="25" x2="190" y2="55" />
-              <line x1="45" y1="45" x2="65" y2="110" />
-              <line x1="45" y1="45" x2="125" y2="78" />
-              <line x1="115" y1="25" x2="125" y2="78" />
-              <line x1="190" y1="55" x2="125" y2="78" />
-              <line x1="65" y1="110" x2="125" y2="78" />
-              <line x1="125" y1="78" x2="185" y2="112" />
-              <line x1="190" y1="55" x2="185" y2="112" />
-            </svg>
+              {isFetchingNextPage ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Loading more...</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5 text-purple-400" />
+                  <span>Load More Projects</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      )}
 
-            {/* Center Hub Node */}
-            <div className="network-constellation-node relative z-10 w-9 h-9 rounded-full bg-purple-600/40 border border-purple-400 shadow-[0_0_20px_rgba(168,85,247,0.8)] flex items-center justify-center text-white">
-              <Users className="w-4 h-4" />
+      {/* JOIN REQUEST MESSAGE MODAL */}
+      {joinTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !sendJoinMutation.isPending) {
+              setJoinTarget(null);
+            }
+          }}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#0c0a14] border border-purple-500/45 shadow-[0_0_50px_rgba(147,51,234,0.28)] overflow-hidden">
+            <div className="h-1 w-full bg-gradient-to-r from-purple-500 via-fuchsia-500 to-indigo-500" />
+
+            <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-white truncate">
+                  Request to Join
+                </h2>
+                <p className="text-xs text-purple-300 truncate mt-0.5">
+                  {joinTarget.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={sendJoinMutation.isPending}
+                onClick={() => setJoinTarget(null)}
+                className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-white cursor-pointer disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            {/* Outer Satellite Nodes */}
-            <div className="network-constellation-node absolute top-3 left-[44%] w-6 h-6 rounded-full bg-purple-600/30 border border-purple-400/70 flex items-center justify-center text-purple-200">
-              <Code2 className="w-3 h-3" />
-            </div>
+            <form onSubmit={handleConfirmSendRequest} className="p-6 space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-zinc-200">
+                    Intro Message{" "}
+                    <span className="text-zinc-500 font-normal">(Optional)</span>
+                  </label>
+                  <span className="text-[11px] text-zinc-500">
+                    {joinMessage.length}/500
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  autoFocus
+                  disabled={sendJoinMutation.isPending}
+                  value={joinMessage}
+                  onChange={(e) => setJoinMessage(e.target.value)}
+                  placeholder="Share your stack or how you'd like to contribute..."
+                  className="w-full rounded-xl bg-[#131020] border border-white/[0.09] px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/70 resize-none disabled:opacity-50"
+                />
+              </div>
 
-            <div className="network-constellation-node absolute top-7 left-7 w-6 h-6 rounded-full bg-indigo-600/30 border border-indigo-400/70 flex items-center justify-center text-indigo-200">
-              <Users className="w-3 h-3" />
-            </div>
-
-            <div className="network-constellation-node absolute top-9 right-6 w-7 h-7 rounded-full bg-purple-600/50 border border-purple-300 flex items-center justify-center text-white shadow-[0_0_15px_rgba(168,85,247,0.75)]">
-              <Lock className="w-3.5 h-3.5" />
-            </div>
-
-            <div className="network-constellation-node absolute bottom-3 left-11 w-6 h-6 rounded-full bg-emerald-600/30 border border-emerald-400/60 flex items-center justify-center text-emerald-200">
-              <ShieldCheck className="w-3 h-3" />
-            </div>
-
-            <div className="network-constellation-node absolute bottom-3 right-7 w-6 h-6 rounded-full bg-purple-600/30 border border-purple-400/60 flex items-center justify-center text-purple-200">
-              <GitBranch className="w-3 h-3" />
-            </div>
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  disabled={sendJoinMutation.isPending}
+                  onClick={() => setJoinTarget(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-zinc-300 border border-white/10 hover:text-white cursor-pointer disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendJoinMutation.isPending}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500 to-indigo-600 text-white shadow-[0_0_20px_rgba(168,85,247,0.5)] hover:brightness-110 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {sendJoinMutation.isPending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {sendJoinMutation.isPending ? "Sending..." : "Send Request"}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

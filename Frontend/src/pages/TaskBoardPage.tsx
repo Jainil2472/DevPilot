@@ -11,7 +11,6 @@ import {
   Users,
   ChevronLeft,
   ChevronRight,
-  UserCheck,
 } from "lucide-react";
 import { useCurrentUser } from "#/hooks/Auth/useAuth";
 import {
@@ -20,12 +19,12 @@ import {
   useCreateTask,
   useUpdateTask,
   useDeleteTask,
-  type TaskScope,
 } from "#/hooks/task/useTasks";
 import { TaskCard } from "#/components/task/TaskCard";
 import { UserAvatar } from "#/components/ui/userAvatar";
 import TaskModal from "#/components/modals/TaskModal";
 import ConfirmDeleteModal from "#/components/ui/ConfirmDeleteModal";
+import ProjectTeamModal from "#/components/modals/ProjectTeamModal";
 import type {
   CreateTaskPayload,
   TaskPriority,
@@ -33,7 +32,6 @@ import type {
   UpdateTaskPayload,
 } from "#/schemas/task.schema";
 import type { TaskItem } from "#/types/task.types";
-import ProjectTeamModal from "#/components/modals/ProjectTeamModal";
 
 interface OutletContextType {
   globalSearch?: string;
@@ -82,7 +80,6 @@ const TaskBoardPage: React.FC = () => {
   const outletContext = useOutletContext<OutletContextType | undefined>();
   const globalSearch = outletContext?.globalSearch ?? "";
 
-  const [taskScope, setTaskScope] = useState<TaskScope>("all");
   const [page, setPage] = useState<number>(1);
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | TaskPriority>("ALL");
   const [assigneeFilter, setAssigneeFilter] = useState<string>("ALL");
@@ -94,6 +91,7 @@ const TaskBoardPage: React.FC = () => {
   const [deletingTask, setDeletingTask] = useState<TaskItem | null>(null);
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null);
   const [inlineActionError, setInlineActionError] = useState<string | null>(null);
+  const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
 
   const pageRef = useRef<HTMLDivElement | null>(null);
   const hasAnimatedRef = useRef(false);
@@ -133,7 +131,7 @@ const TaskBoardPage: React.FC = () => {
     isError: isTasksError,
     error: tasksError,
     refetch,
-  } = useProjectTasks(projectId, taskScope, queryParams);
+  } = useProjectTasks(projectId, queryParams);
 
   const {
     mutate: createTask,
@@ -202,13 +200,6 @@ const TaskBoardPage: React.FC = () => {
     }
     return grouped;
   }, [visibleTasks]);
-
-  // Reset to page 1 when switching scope or priority filter
-  const handleScopeChange = (nextScope: TaskScope) => {
-    setTaskScope(nextScope);
-    setPage(1);
-    if (nextScope === "mine") setAssigneeFilter("ALL");
-  };
 
   const handlePriorityChange = (nextPriority: "ALL" | TaskPriority) => {
     setPriorityFilter(nextPriority);
@@ -303,8 +294,6 @@ const TaskBoardPage: React.FC = () => {
     setEditingTask(null);
   };
 
-  const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
-
   if (!projectId) {
     return (
       <div className="py-20 text-center space-y-3">
@@ -373,64 +362,44 @@ const TaskBoardPage: React.FC = () => {
           )}
 
           {isActiveMember && (
-            <button
-              type="button"
-              onClick={() => setIsTeamModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#131020] hover:bg-purple-600/20 text-purple-200 border border-purple-500/35 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Users className="w-3.5 h-3.5 text-purple-400" />
-              <span>{isPrivileged ? "Team & Requests" : "Team"}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setIsTeamModalOpen(true)}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#131020] hover:bg-purple-600/20 text-purple-200 border border-purple-500/35 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5 text-purple-400" />
+                <span>{isPrivileged ? "Team & Requests" : "Team"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenCreateForColumn("TODO")}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-purple-500 via-purple-600 to-indigo-600 text-white shadow-[0_0_22px_rgba(168,85,247,0.55)] hover:brightness-110 inline-flex items-center gap-1.5 transition-[filter] cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New Task</span>
+              </button>
+            </>
           )}
         </div>
       </div>
 
-      {/* Header, Scope Toggle & Filters */}
+      {/* Header & Filters */}
       <section className="rounded-3xl bg-[#0c0a14] border border-purple-500/30 p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
-              <KanbanSquare className="w-5 h-5 text-purple-400" />
-              <span>Project Task Board</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                {pagination?.totalTasks ?? tasks.length}
-              </span>
-            </h1>
-            <p className="text-xs text-zinc-400 mt-1">
-              {isActiveMember
-                ? "Assign tasks to active project members, track priorities, and move items across stages."
-                : "Read-only public view — join this project to create or update tasks."}
-            </p>
-          </div>
-
-          {/* All Tasks vs My Assigned Tasks Switcher */}
-          {isActiveMember && (
-            <div className="inline-flex items-center bg-[#131020] p-1 rounded-xl border border-white/[0.08] self-start">
-              <button
-                type="button"
-                onClick={() => handleScopeChange("all")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  taskScope === "all"
-                    ? "bg-purple-600 text-white shadow-[0_0_12px_rgba(168,85,247,0.45)]"
-                    : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                All Tasks
-              </button>
-              <button
-                type="button"
-                onClick={() => handleScopeChange("mine")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  taskScope === "mine"
-                    ? "bg-purple-600 text-white shadow-[0_0_12px_rgba(168,85,247,0.45)]"
-                    : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Assigned to Me</span>
-              </button>
-            </div>
-          )}
+        <div>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
+            <KanbanSquare className="w-5 h-5 text-purple-400" />
+            <span>Project Task Board</span>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+              {pagination?.totalTasks ?? tasks.length}
+            </span>
+          </h1>
+          <p className="text-xs text-zinc-400 mt-1">
+            {isActiveMember
+              ? "Assign tasks to active project members, track priorities, and move items across stages."
+              : "Read-only public view — join this project to create or update tasks."}
+          </p>
         </div>
 
         {/* Search + Member Dropdown Filter + Priority Filter */}
@@ -446,26 +415,24 @@ const TaskBoardPage: React.FC = () => {
             />
           </div>
 
-          {taskScope === "all" && (
-            <select
-              aria-label="Filter by assignee"
-              value={assigneeFilter}
-              onChange={(e) => setAssigneeFilter(e.target.value)}
-              className="rounded-xl bg-[#131020] border border-white/[0.08] px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-purple-500/60 cursor-pointer"
-            >
-              <option value="ALL" className="bg-[#0c0a14]">
-                All Assignees
+          <select
+            aria-label="Filter by assignee"
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            className="rounded-xl bg-[#131020] border border-white/[0.08] px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-purple-500/60 cursor-pointer"
+          >
+            <option value="ALL" className="bg-[#0c0a14]">
+              All Assignees
+            </option>
+            <option value="UNASSIGNED" className="bg-[#0c0a14]">
+              Unassigned
+            </option>
+            {members.map((m) => (
+              <option key={m.userId} value={m.userId} className="bg-[#0c0a14]">
+                @{m.username}
               </option>
-              <option value="UNASSIGNED" className="bg-[#0c0a14]">
-                Unassigned
-              </option>
-              {members.map((m) => (
-                <option key={m.userId} value={m.userId} className="bg-[#0c0a14]">
-                  @{m.username}
-                </option>
-              ))}
-            </select>
-          )}
+            ))}
+          </select>
 
           {/* Priority Filter (Hits Backend Query) */}
           <div className="flex flex-wrap items-center bg-[#131020] p-1 rounded-xl border border-white/[0.07] text-[11px]">
@@ -585,8 +552,8 @@ const TaskBoardPage: React.FC = () => {
                           canDelete={canDeleteTask(task)}
                           isUpdatingStatus={movingTaskId === task._id}
                           onStatusChange={handleQuickStatusChange}
-                          onEdit={(t:any) => setEditingTask(t)}
-                          onDelete={(t:any) => setDeletingTask(t)}
+                          onEdit={(t) => setEditingTask(t)}
+                          onDelete={(t) => setDeletingTask(t)}
                         />
                       ))
                     )}
@@ -661,6 +628,8 @@ const TaskBoardPage: React.FC = () => {
         }}
         onConfirm={handleConfirmDelete}
       />
+
+      {/* PROJECT TEAM & REQUESTS MODAL */}
       <ProjectTeamModal
         isOpen={isTeamModalOpen}
         projectId={projectId}

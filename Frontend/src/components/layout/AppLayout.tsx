@@ -4,10 +4,17 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from '#/components/layout/Sidebar';
 import { Search, Bell, Plus, Menu } from 'lucide-react';
 
+import { useNavigate } from "react-router-dom";
+import { useIncomingInvitations } from "#/hooks/membership/useMembership";
+
+
 const AppLayout: React.FC = () => {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
-
+  
+  const navigate = useNavigate();
+  const { data: invites = [] } = useIncomingInvitations();
+  const pendingCount = invites.filter((i) => i.status === "PENDING").length;
   return (
     <div className="min-h-screen bg-[#06050b] text-white font-sans flex selection:bg-purple-600 selection:text-white overflow-x-hidden">
       {/* Persistent Left Sidebar */}
@@ -47,12 +54,16 @@ const AppLayout: React.FC = () => {
           <div className="flex items-center gap-3.5">
             <button
               type="button"
-              className="relative p-2.5 rounded-xl bg-[#110f1a] border border-white/[0.08] text-zinc-300 hover:text-white hover:border-purple-500/40 transition-colors cursor-pointer"
+              onClick={() => navigate("/requests")}
+              className="relative p-2 rounded-xl bg-[#131020] border border-white/[0.08] hover:border-purple-500/50 text-zinc-300 hover:text-white cursor-pointer"
+              title="Invitations & Join Requests"
             >
               <Bell className="w-4 h-4" />
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-purple-500 text-[10px] font-bold text-white flex items-center justify-center shadow-[0_0_10px_#a855f7]">
-                3
-              </span>
+              {pendingCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-purple-500 text-[10px] font-bold text-white flex items-center justify-center shadow-[0_0_8px_#a855f7]">
+                  {pendingCount}
+                </span>
+              )}
             </button>
 
             <button

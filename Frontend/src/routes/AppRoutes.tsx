@@ -27,6 +27,7 @@ import NotFoundPage from '../pages/NotFoundPage';
 import { useCurrentUser } from '#/hooks/Auth/useAuth';
 import DevPilotLoader from '#/components/ui/DevPilotLoader';
 import ExploreDevelopersPage from '#/pages/ExploreDevelopersPage';
+import RequestsInvitesPage from '#/pages/RequestsInvitesPage';
 
 // Helper that redirects any unknown path to "/404" while preserving the attempted URL
 const RedirectToNotFound: React.FC = () => {
@@ -68,6 +69,7 @@ const AppRoutes: React.FC = () => {
             <Route path="/discovery" element={<ProjectDiscoveryPage />} />
             <Route path="/chats" element={<PartnerChatsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/requests" element={<RequestsInvitesPage />} />
           </Route>
         </Route>
 

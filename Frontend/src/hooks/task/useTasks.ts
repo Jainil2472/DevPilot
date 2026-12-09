@@ -18,28 +18,28 @@ import type {
   TaskMutationResponse,
   UpdateTaskVariables,
 } from "#/types/task.types";
+import {
+  getProjectMembersList,
+  type NormalizedProjectMember,
+} from "#/services/Membership.services";
 
 export type TaskScope = "all" | "mine";
 
 export const taskKeys = {
   all: ["project-tasks"] as const,
   project: (projectId: string) => [...taskKeys.all, projectId] as const,
-  list: (projectId: string, scope: TaskScope, query: TaskQueryParams) =>
-    [...taskKeys.project(projectId), scope, query] as const,
+  list: (projectId: string, query: TaskQueryParams) =>
+    [...taskKeys.project(projectId), query] as const,
   members: (projectId: string) => ["project-members", projectId] as const,
 };
 
 export function useProjectTasks(
   projectId: string | undefined,
-  scope: TaskScope,
   query: TaskQueryParams
 ) {
   return useQuery<GetProjectTasksResponse, AxiosError<ApiError>>({
-    queryKey: taskKeys.list(projectId ?? "", scope, query),
-    queryFn: () =>
-      scope === "mine"
-        ? getMyProjectTasks(projectId!, query)
-        : getProjectTasks(projectId!, query),
+    queryKey: taskKeys.list(projectId ?? "", query),
+    queryFn: () => getProjectTasks(projectId!, query),
     enabled: Boolean(projectId),
     staleTime: 2 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -47,9 +47,10 @@ export function useProjectTasks(
 }
 
 export function useProjectMembers(projectId: string | undefined) {
-  return useQuery<ProjectMemberOption[], AxiosError<ApiError>>({
+  return useQuery<NormalizedProjectMember[], AxiosError<ApiError>>({
     queryKey: taskKeys.members(projectId ?? ""),
-    queryFn: () => getProjectMembers(projectId!),
+    queryFn: () => getProjectMembersList(projectId!),
+    select: (members) => members.filter((m) => m.status === "ACTIVE"),
     enabled: Boolean(projectId),
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
