@@ -29,6 +29,10 @@ export interface CheckUsernameResponse{
     success: boolean;
     data: object;
 }
+export interface logoutResponse{
+    success: boolean;
+    message: string;
+}
 
 export interface UserResponse{
     success: boolean;

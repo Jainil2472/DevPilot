@@ -108,3 +108,15 @@ export const checkUsernameController: RequestHandler = async (req, res, next) =>
         next(error);
     }
 };
+
+
+export const logoutController: RequestHandler = async (req, res, next ) => {
+    res.clearCookie("token", {
+        httpOnly: true,
+        sameSite: "lax",
+    })
+    return res.status(200).json({
+            success: true,
+            message: "logout sucessfully",
+        })
+}

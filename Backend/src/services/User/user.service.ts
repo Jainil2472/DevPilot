@@ -1,9 +1,9 @@
 import {User} from '../../models/user.model.js'
 import {z} from 'zod';
-import {signupValidator, loginValidator, resendEmailValidator} from '../../validators/Auth/auth.validators.js'
 import 'dotenv/config'
 import type { searchUsersValidator } from '../../validators/User/user.validators.js';
 import { escapeRegex } from '../../utils/escapeRegex.js';
+
 
 export async function listUsers( userId: string) {
     
@@ -39,8 +39,3 @@ export async function searchUsersByUsername(
 
 
 
-
-    //update user 
-    // export async function updateUser(input: z.infer<typeof >, projectId: string, userId: string) {
-        
-    // }

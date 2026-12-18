@@ -1,24 +1,59 @@
 // src/components/layout/AppLayout.tsx
 import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
-import Sidebar from '#/components/layout/Sidebar';
+import { Outlet, useNavigate } from 'react-router-dom';
 import { Search, Bell, Plus, Menu } from 'lucide-react';
-
-import { useNavigate } from "react-router-dom";
-import { useIncomingInvitations } from "#/hooks/membership/useMembership";
-
+import Sidebar from '#/components/layout/Sidebar';
+import CreateProjectModal from '#/components/modals/CreateProjectModal';
+import { useCurrentUser } from '#/hooks/Auth/useAuth';
+import { useIncomingInvitations } from '#/hooks/membership/useMembership';
+import { useCreateProject } from '#/hooks/project/useProjectMutations';
+import type { CreateProjectPayload } from '#/schemas/project.schema';
 
 const AppLayout: React.FC = () => {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
-  
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
+
   const navigate = useNavigate();
+
+  const { data: currentUserRes } = useCurrentUser();
+  const currentUser = currentUserRes?.data as
+    | { username?: string; fullName?: string; avatarUrl?: string | null }
+    | undefined;
+
+  const userName = currentUser?.fullName || currentUser?.username || 'Developer';
+  const userHandle = currentUser?.username ? `@${currentUser.username}` : '@developer';
+
   const { data: invites = [] } = useIncomingInvitations();
-  const pendingCount = invites.filter((i) => i.status === "PENDING").length;
+  const pendingCount = invites.filter((i) => i.status === 'PENDING').length;
+
+  const {
+    mutate: createProject,
+    isPending: isCreating,
+    error: creationError,
+    reset: resetCreate,
+  } = useCreateProject();
+
+  const handleCreateSubmit = (payload: CreateProjectPayload) => {
+    createProject(payload, {
+      onSuccess: () => {
+        setIsCreateModalOpen(false);
+      },
+    });
+  };
+
+  const handleCloseCreateModal = () => {
+    resetCreate();
+    setIsCreateModalOpen(false);
+  };
+
   return (
-    <div className="min-h-screen bg-[#06050b] text-white font-sans flex selection:bg-purple-600 selection:text-white overflow-x-hidden">
-      {/* Persistent Left Sidebar */}
+    <div className="min-h-screen bg-[#06050b] text-white font-sans flex selection:bg-purple-600 selection:text-white overflow-x-clip">
+      {/* Persistent Left Sidebar (stays locked to viewport) */}
       <Sidebar
+        userName={userName}
+        userHandle={userHandle}
+        userAvatar={currentUser?.avatarUrl ?? undefined}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
@@ -54,7 +89,7 @@ const AppLayout: React.FC = () => {
           <div className="flex items-center gap-3.5">
             <button
               type="button"
-              onClick={() => navigate("/requests")}
+              onClick={() => navigate('/requests')}
               className="relative p-2 rounded-xl bg-[#131020] border border-white/[0.08] hover:border-purple-500/50 text-zinc-300 hover:text-white cursor-pointer"
               title="Invitations & Join Requests"
             >
@@ -68,6 +103,7 @@ const AppLayout: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setIsCreateModalOpen(true)}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-purple-500 via-purple-600 to-indigo-600 text-white shadow-[0_0_24px_rgba(168,85,247,0.6)] hover:brightness-110 transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -77,10 +113,19 @@ const AppLayout: React.FC = () => {
         </header>
 
         {/* Child Routes Render Here via <Outlet /> */}
-        <main className="flex-1 p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="scrollbar-auto flex-1 p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
           <Outlet context={{ globalSearch }} />
         </main>
       </div>
+
+      {/* Global Create Project Modal (Header Button) */}
+      <CreateProjectModal
+        isOpen={isCreateModalOpen}
+        isSubmitting={isCreating}
+        serverError={creationError?.response?.data?.message ?? null}
+        onClose={handleCloseCreateModal}
+        onCreateSubmit={handleCreateSubmit}
+      />
     </div>
   );
 };

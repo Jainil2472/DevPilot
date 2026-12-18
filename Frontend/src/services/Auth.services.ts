@@ -1,5 +1,5 @@
 import api from "#/api/axios";
-import type {  CheckUsernameResponse, LoginRequest, LoginResponse, reSendVerificationRequest, reSendVerificationResponse, SignupRequest, SignupResponse, UserResponse } from "#/types/auth.types";
+import type {  CheckUsernameResponse, LoginRequest, LoginResponse, logoutResponse, reSendVerificationRequest, reSendVerificationResponse, SignupRequest, SignupResponse, UserResponse } from "#/types/auth.types";
 import { Axios } from "axios";
 
 
@@ -21,6 +21,12 @@ export const checkUsername = async (username:string):Promise<CheckUsernameRespon
     const response = await api.get<CheckUsernameResponse>(
         `user/check-username?username=${username}`
     )
+    return response.data;
+}
+
+export const logout = async ():Promise<logoutResponse>=>{
+
+    const response = await api.post<logoutResponse>(`user/logout`)
     return response.data;
 }
 

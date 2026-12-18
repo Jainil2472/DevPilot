@@ -1,891 +1,740 @@
 import React, { useState, useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import {
-  Settings,
   User,
-  GitBranch,
-  ShieldCheck,
-  Bell,
-  Lock,
-  Key,
-  Check,
+  Camera,
+  ImagePlus,
+  FileText,
+  Upload,
+  ExternalLink,
+  Trash2,
   Plus,
   X,
-  RefreshCw,
-  Sparkles,
-  Copy,
-  Laptop,
   Code2,
   Save,
   CheckCircle2,
+  AlertCircle,
+  Sparkles,
+  FolderGit2,
 } from 'lucide-react';
+import { useCurrentUser } from '#/hooks/Auth/useAuth';
+import { UserAvatar } from '#/components/ui/userAvatar';
 
-// --- TypeScript Interfaces ---
-type SettingsSection = 'profile' | 'github' | 'security' | 'notifications';
-
-interface ConnectedRepo {
-  id: string;
-  name: string;
-  branch: string;
-  autoSyncCommits: boolean;
-  lastSynced: string;
-}
-
-interface ActiveSession {
-  id: string;
-  device: string;
-  location: string;
-  ip: string;
-  isCurrent: boolean;
-  lastActive: string;
-}
-
-// --- Initial DevPilot Settings Data ---
-const INITIAL_REPOS: ConnectedRepo[] = [
-  {
-    id: 'repo-1',
-    name: 'johncarraher/connect-4-ai',
-    branch: 'feat/minimax-ai',
-    autoSyncCommits: true,
-    lastSynced: '14m ago',
-  },
-  {
-    id: 'repo-2',
-    name: 'devpilot-org/devpilot-client',
-    branch: 'main',
-    autoSyncCommits: true,
-    lastSynced: '1h ago',
-  },
-  {
-    id: 'repo-3',
-    name: 'johncarraher/ecommerce-core',
-    branch: 'feat/cart-locks',
-    autoSyncCommits: false,
-    lastSynced: 'Yesterday',
-  },
-];
-
-const INITIAL_SESSIONS: ActiveSession[] = [
-  {
-    id: 'sess-1',
-    device: 'Ubuntu Linux • Chrome 130',
-    location: 'Active Workspace',
-    ip: '192.168.1.42',
-    isCurrent: true,
-    lastActive: 'Active now',
-  },
-  {
-    id: 'sess-2',
-    device: 'MacBook Pro • VS Code Webview',
-    location: 'Remote SSH Session',
-    ip: '10.0.14.88',
-    isCurrent: false,
-    lastActive: '4h ago',
-  },
-];
+const MAX_IMAGE_SIZE_MB = 5;
+const MAX_RESUME_SIZE_MB = 5;
+const MAX_TECH_STACK = 20;
 
 const SettingsPage: React.FC = () => {
-  const [activeSection, setActiveSection] = useState<SettingsSection>('profile');
-  const [saveToast, setSaveToast] = useState<boolean>(false);
+  const { data: currentUserRes } = useCurrentUser();
+  const currentUser = currentUserRes?.data as
+    | {
+        username?: string;
+        displayName?: string;
+        fullName?: string;
+        headline?: string;
+        bio?: string;
+        avatarUrl?: string | null;
+        coverImageUrl?: string | null;
+        techStack?: string[];
+        resumeUrl?: string | null;
+        resumeFileName?: string | null;
+        projectsCount?: number;
+      }
+    | undefined;
 
-  // 1. Developer Profile State (Reflects live in the Right Preview Card)
-  const [displayName, setDisplayName] = useState<string>('John Carraher');
-  const [username, setUsername] = useState<string>('@johncarraher');
-  const [specialty, setSpecialty] = useState<string>(
-    'Full-Stack TypeScript & Distributed Systems'
-  );
-  const [bio, setBio] = useState<string>(
-    'Building real-time developer collaboration tools, WebSocket engines, and containerized Node.js microservices.'
-  );
-  const [openToInvites, setOpenToInvites] = useState<boolean>(true);
-  const [skills, setSkills] = useState<string[]>([
-    'TS',
-    'Node',
+  // Profile Text Fields
+  const [displayName, setDisplayName] = useState<string>('');
+  const [username, setUsername] = useState<string>('');
+  const [headline, setHeadline] = useState<string>('');
+  const [bio, setBio] = useState<string>('');
+  const [techStack, setTechStack] = useState<string[]>([
+    'TypeScript',
     'React',
-    'Tailwind',
+    'Node.js',
     'MongoDB',
-    'Docker',
   ]);
   const [newSkillInput, setNewSkillInput] = useState<string>('');
 
-  // 2. GitHub & Octokit State
-  const [repos, setRepos] = useState<ConnectedRepo[]>(INITIAL_REPOS);
-  const [webhookSecretCopied, setWebhookSecretCopied] = useState<boolean>(false);
-  const [prAutoLink, setPrAutoLink] = useState<boolean>(true);
+  // Media & Resume State (Preview URLs + Raw Files ready for AWS S3 / FormData)
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
 
-  // 3. Security & E2E Encryption State
-  const [currentPassword, setCurrentPassword] = useState<string>('');
-  const [newPassword, setNewPassword] = useState<string>('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState<string>('');
-  const [e2eFingerprint, setE2eFingerprint] = useState<string>(
-    '8F:4D:2A:99:C1:7E:04:B2'
-  );
-  const [isRotatingKey, setIsRotatingKey] = useState<boolean>(false);
-  const [sessions, setSessions] = useState<ActiveSession[]>(INITIAL_SESSIONS);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
 
-  // 4. Notification Preferences State
-  const [notifyJoinRequests, setNotifyJoinRequests] = useState<boolean>(true);
-  const [notifyProjectInvites, setNotifyProjectInvites] = useState<boolean>(true);
-  const [notifyEncryptedChats, setNotifyEncryptedChats] = useState<boolean>(true);
-  const [notifyGitCommits, setNotifyGitCommits] = useState<boolean>(false);
+  const [resumeUrl, setResumeUrl] = useState<string | null>(null);
+  const [resumeFileName, setResumeFileName] = useState<string | null>(null);
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
 
-  // GSAP Scope Ref
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saveToast, setSaveToast] = useState<boolean>(false);
+
+  // Refs
   const settingsRef = useRef<HTMLDivElement | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const resumeInputRef = useRef<HTMLInputElement | null>(null);
+  const hasHydratedRef = useRef(false);
 
-  // SAFE GSAP ENTRANCE & TAB SWITCH ANIMATION
+  // Hydrate initial values from logged-in user once
+  useEffect(() => {
+    if (!currentUser || hasHydratedRef.current) return;
+    hasHydratedRef.current = true;
+
+    setDisplayName(
+      currentUser.displayName || currentUser.fullName || currentUser.username || ''
+    );
+    setUsername(currentUser.username || '');
+    setHeadline(currentUser.headline || '');
+    setBio(currentUser.bio || '');
+    if (Array.isArray(currentUser.techStack) && currentUser.techStack.length > 0) {
+      setTechStack(currentUser.techStack);
+    }
+    if (currentUser.avatarUrl) setAvatarPreview(currentUser.avatarUrl);
+    if (currentUser.coverImageUrl) setCoverPreview(currentUser.coverImageUrl);
+    if (currentUser.resumeUrl) {
+      setResumeUrl(currentUser.resumeUrl);
+      setResumeFileName(currentUser.resumeFileName || 'Developer_Resume.pdf');
+    }
+  }, [currentUser]);
+
+  // Revoke local blob URLs on unmount to avoid memory leaks
+  useEffect(() => {
+    return () => {
+      if (avatarPreview?.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
+      if (coverPreview?.startsWith('blob:')) URL.revokeObjectURL(coverPreview);
+      if (resumeUrl?.startsWith('blob:')) URL.revokeObjectURL(resumeUrl);
+    };
+  }, [avatarPreview, coverPreview, resumeUrl]);
+
+  // Entrance Animation
   useEffect(() => {
     const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
-
-      tl.fromTo(
-        '.settings-header-item',
-        { y: -14, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.4, stagger: 0.07, clearProps: 'transform' }
-      )
-        .fromTo(
-          '.settings-card-block',
-          { y: 20, opacity: 0, scale: 0.99 },
-          {
-            y: 0,
-            opacity: 1,
-            scale: 1,
-            duration: 0.45,
-            stagger: 0.08,
-            clearProps: 'transform,scale',
-          },
-          '-=0.2'
-        )
-        .fromTo(
-          '.settings-right-widget',
-          { x: 20, opacity: 0 },
-          { x: 0, opacity: 1, duration: 0.5, stagger: 0.1, clearProps: 'transform' },
-          '-=0.35'
-        );
+      gsap.fromTo(
+        '.settings-animate',
+        { y: 16, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.42,
+          stagger: 0.08,
+          ease: 'power3.out',
+          clearProps: 'transform',
+        }
+      );
     }, settingsRef);
 
     return () => ctx.revert();
-  }, [activeSection]);
+  }, []);
 
-  // Add a skill tag to Developer Profile
-  const handleAddSkill = (e: React.FormEvent) => {
-    e.preventDefault();
+  // --- Media Handlers ---
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setFormError('Avatar must be an image file (PNG, JPG, or WEBP).');
+      return;
+    }
+    if (file.size > MAX_IMAGE_SIZE_MB * 1024 * 1024) {
+      setFormError(`Avatar image must be under ${MAX_IMAGE_SIZE_MB}MB.`);
+      return;
+    }
+
+    setFormError(null);
+    if (avatarPreview?.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
+  };
+
+  const handleCoverChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setFormError('Background banner must be an image file (PNG, JPG, or WEBP).');
+      return;
+    }
+    if (file.size > MAX_IMAGE_SIZE_MB * 1024 * 1024) {
+      setFormError(`Background image must be under ${MAX_IMAGE_SIZE_MB}MB.`);
+      return;
+    }
+
+    setFormError(null);
+    if (coverPreview?.startsWith('blob:')) URL.revokeObjectURL(coverPreview);
+    setCoverFile(file);
+    setCoverPreview(URL.createObjectURL(file));
+  };
+
+  const handleResumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.type !== 'application/pdf') {
+      setFormError('Resume must be uploaded as a PDF file.');
+      return;
+    }
+    if (file.size > MAX_RESUME_SIZE_MB * 1024 * 1024) {
+      setFormError(`Resume PDF must be under ${MAX_RESUME_SIZE_MB}MB.`);
+      return;
+    }
+
+    setFormError(null);
+    if (resumeUrl?.startsWith('blob:')) URL.revokeObjectURL(resumeUrl);
+    setResumeFile(file);
+    setResumeFileName(file.name);
+    setResumeUrl(URL.createObjectURL(file));
+  };
+
+  const handleRemoveResume = () => {
+    if (resumeUrl?.startsWith('blob:')) URL.revokeObjectURL(resumeUrl);
+    setResumeFile(null);
+    setResumeUrl(null);
+    setResumeFileName(null);
+    if (resumeInputRef.current) resumeInputRef.current.value = '';
+  };
+
+  // --- Tech Stack Handlers ---
+  const handleAddSkill = () => {
     const cleaned = newSkillInput.trim();
-    if (!cleaned || skills.includes(cleaned)) return;
-    setSkills((prev) => [...prev, cleaned]);
+    if (!cleaned) return;
+    if (techStack.length >= MAX_TECH_STACK) {
+      setFormError(`You can add up to ${MAX_TECH_STACK} tech stack items.`);
+      return;
+    }
+    if (techStack.some((s) => s.toLowerCase() === cleaned.toLowerCase())) {
+      setNewSkillInput('');
+      return;
+    }
+    setFormError(null);
+    setTechStack((prev) => [...prev, cleaned]);
     setNewSkillInput('');
   };
 
   const handleRemoveSkill = (skillToRemove: string) => {
-    setSkills((prev) => prev.filter((s) => s !== skillToRemove));
+    setTechStack((prev) => prev.filter((s) => s !== skillToRemove));
   };
 
-  // Toggle Octokit Auto-Sync on a repository
-  const handleToggleRepoSync = (repoId: string) => {
-    setRepos((prev) =>
-      prev.map((r) =>
-        r.id === repoId ? { ...r, autoSyncCommits: !r.autoSyncCommits } : r
-      )
-    );
-  };
-
-  // Rotate E2E Encryption Keypair with GSAP spin feedback
-  const handleRotateE2EKey = () => {
-    setIsRotatingKey(true);
-    gsap.fromTo(
-      '.rotate-key-icon',
-      { rotation: 0 },
-      { rotation: 360, duration: 0.65, ease: 'power2.inOut' }
-    );
-
-    setTimeout(() => {
-      const randomHex = () =>
-        Math.floor(16 + Math.random() * 239)
-          .toString(16)
-          .toUpperCase();
-      setE2eFingerprint(
-        `${randomHex()}:${randomHex()}:${randomHex()}:${randomHex()}:${randomHex()}:${randomHex()}:${randomHex()}:${randomHex()}`
-      );
-      setIsRotatingKey(false);
-    }, 650);
-  };
-
-  // Revoke a secondary session
-  const handleRevokeSession = (sessionId: string) => {
-    setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-  };
-
-  // Trigger Save Changes Toast
-  const handleSaveSettings = (e: React.FormEvent) => {
+  // --- Save Profile (Connect your TanStack Query + AWS S3 mutations here) ---
+  const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    if (!displayName.trim()) {
+      setFormError('Display name is required.');
+      return;
+    }
+
+    // Example payloads ready for your backend APIs:
+    // 1. Text fields -> PATCH /user/profile
+    const profilePayload = {
+      displayName: displayName.trim(),
+      headline: headline.trim(),
+      bio: bio.trim(),
+      techStack,
+    };
+
+    // 2. Files -> FormData to your Multer + AWS S3 endpoints:
+    //    avatarFile -> PATCH /user/avatar
+    //    coverFile  -> PATCH /user/cover
+    //    resumeFile -> PATCH /user/resume
+    console.log('Profile payload:', profilePayload, {
+      avatarFile,
+      coverFile,
+      resumeFile,
+    });
+
     setSaveToast(true);
     setTimeout(() => setSaveToast(false), 2600);
   };
 
-  const handleCopyWebhookSecret = () => {
-    navigator.clipboard.writeText('whsec_devpilot_99482a10f8c3e7d1');
-    setWebhookSecretCopied(true);
-    setTimeout(() => setWebhookSecretCopied(false), 1800);
-  };
-
-  const navTabs: { id: SettingsSection; label: string; icon: React.ElementType }[] = [
-    { id: 'profile', label: 'Developer Profile', icon: User },
-    { id: 'github', label: 'GitHub & Octokit', icon: GitBranch },
-    { id: 'security', label: 'Security & E2E Keys', icon: Lock },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
-  ];
+  const projectsCount = currentUser?.projectsCount ?? 0;
 
   return (
     <div
       ref={settingsRef}
-      className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-start"
+      className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-start pb-10"
     >
-      {/* =========================================================
-          LEFT / CENTER COLUMN (8 Cols): SETTINGS CONFIGURATION
-      ========================================================= */}
+      {/* LEFT / CENTER COLUMN (8 Cols): DEVELOPER PROFILE FORM */}
       <div className="xl:col-span-8 space-y-6">
-        {/* Top Settings Banner */}
-        <div className="settings-header-item relative rounded-2xl bg-gradient-to-br from-[#15102a] via-[#0d0b18] to-[#090812] border border-purple-500/30 p-6 overflow-hidden shadow-[0_15px_40px_rgba(0,0,0,0.5)]">
+        {/* Page Header */}
+        <div className="settings-animate relative rounded-3xl bg-gradient-to-br from-[#15102a] via-[#0d0b18] to-[#090812] border border-purple-500/30 p-6 overflow-hidden shadow-[0_15px_40px_rgba(0,0,0,0.45)]">
           <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-purple-600/20 blur-3xl pointer-events-none" />
 
           <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-[11px] font-semibold text-purple-300 mb-2.5">
-                <Settings className="w-3.5 h-3.5 text-purple-400" />
-                <span>Workspace Configuration</span>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-[11px] font-semibold text-purple-300 mb-2">
+                <User className="w-3.5 h-3.5 text-purple-400" />
+                <span>Developer Profile</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                Account &amp; Engine Settings
+                Edit Developer Profile
               </h1>
               <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                Manage your developer discovery profile, Octokit repository webhooks,
-                and end-to-end encryption keys.
+                Customize your avatar, cover banner, headline, bio, tech stack, and resume.
               </p>
             </div>
 
-            {/* Save Confirmation Pill */}
             {saveToast && (
-              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-xs font-semibold text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.25)] shrink-0">
+              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-xs font-semibold text-emerald-300 shrink-0">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Settings Saved</span>
+                <span>Profile Saved</span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Sub-Navigation Tabs */}
-        <div className="settings-header-item flex flex-wrap items-center gap-2 border-b border-white/[0.07] pb-4">
-          <div className="flex flex-wrap items-center gap-1.5 bg-[#0d0b16] p-1.5 rounded-xl border border-white/[0.07]">
-            {navTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeSection === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveSection(tab.id)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-purple-600 text-white shadow-[0_0_15px_rgba(168,85,247,0.5)]'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Main Profile Form */}
+        <form onSubmit={handleSaveProfile} className="space-y-5">
+          {formError && (
+            <div
+              role="alert"
+              className="px-4 py-3 rounded-2xl bg-rose-500/10 border border-rose-500/40 flex items-center gap-2 text-xs text-rose-300"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+              <span>{formError}</span>
+            </div>
+          )}
 
-        {/* =========================================================
-            SECTION 1: DEVELOPER PROFILE & STACK
-        ========================================================= */}
-        {activeSection === 'profile' && (
-          <form onSubmit={handleSaveSettings} className="space-y-5">
-            <div className="settings-card-block rounded-2xl bg-[#0d0b16] border border-white/[0.08] p-6 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-5">
-              <div className="flex items-center justify-between border-b border-white/[0.06] pb-4">
-                <div>
-                  <h2 className="text-base font-bold text-white">
-                    Public Developer Identity
-                  </h2>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Displayed on Project Discovery and partner invite cards.
-                  </p>
-                </div>
+          {/* CARD 1: COVER BACKGROUND & AVATAR LOGO */}
+          <div className="settings-animate rounded-3xl bg-[#0d0b16] border border-white/[0.08] overflow-hidden shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
+            {/* Background Banner */}
+            <div className="relative h-40 sm:h-48 w-full bg-gradient-to-r from-purple-700/40 via-fuchsia-600/25 to-indigo-700/35 border-b border-white/[0.06] group">
+              {coverPreview && (
+                <img
+                  src={coverPreview}
+                  alt="Profile cover background"
+                  className="w-full h-full object-cover"
+                />
+              )}
 
-                {/* Availability Toggle */}
+              <div className="absolute inset-0 bg-black/30 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-center justify-end p-4 items-start gap-2">
                 <button
                   type="button"
-                  onClick={() => setOpenToInvites(!openToInvites)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-2 transition-colors cursor-pointer ${
-                    openToInvites
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                      : 'bg-zinc-900 text-zinc-400 border-white/10'
-                  }`}
+                  onClick={() => coverInputRef.current?.click()}
+                  className="px-3.5 py-2 rounded-xl bg-[#0b0914]/85 backdrop-blur-md border border-purple-500/45 text-xs font-semibold text-white hover:bg-purple-600 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      openToInvites ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'
-                    }`}
-                  />
-                  <span>
-                    {openToInvites ? 'Open to Invites' : 'Busy / Do Not Disturb'}
-                  </span>
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>{coverPreview ? 'Change Background' : 'Upload Background'}</span>
                 </button>
+
+                {coverPreview && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (coverPreview.startsWith('blob:')) {
+                        URL.revokeObjectURL(coverPreview);
+                      }
+                      setCoverPreview(null);
+                      setCoverFile(null);
+                      if (coverInputRef.current) coverInputRef.current.value = '';
+                    }}
+                    title="Remove background image"
+                    className="p-2 rounded-xl bg-[#0b0914]/85 backdrop-blur-md border border-white/15 text-zinc-300 hover:text-rose-300 hover:border-rose-500/40 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
-              {/* Name & Unique Username Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Display Name
-                  </label>
-                  <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full rounded-xl bg-[#131020] border border-white/[0.08] px-3.5 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-purple-500/60 transition-colors"
-                  />
-                </div>
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleCoverChange}
+                className="hidden"
+              />
+            </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-medium text-zinc-300">
-                      Unique Username
-                    </label>
-                    <span className="text-[10px] text-purple-300 font-medium">
-                      Must be unique
-                    </span>
+            {/* Avatar Overlap Bar */}
+            <div className="px-6 pb-6">
+              <div className="flex flex-wrap items-end justify-between gap-4 -mt-12 mb-2">
+                <div className="relative group/avatar">
+                  <div className="p-1 rounded-full bg-gradient-to-tr from-purple-500 via-fuchsia-500 to-indigo-500 shadow-[0_0_24px_rgba(168,85,247,0.5)]">
+                    <UserAvatar
+                      src={avatarPreview}
+                      name={displayName || username || 'Developer'}
+                      size="md"
+                      className="w-20 h-20 text-xl ring-[#0d0b16]"
+                    />
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => avatarInputRef.current?.click()}
+                    title="Change avatar logo"
+                    className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-purple-600 hover:bg-purple-500 border-2 border-[#0d0b16] text-white flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                  </button>
+
                   <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="w-full rounded-xl bg-[#131020] border border-purple-500/40 px-3.5 py-2.5 text-xs sm:text-sm text-purple-200 font-mono focus:outline-none focus:border-purple-400 transition-colors"
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleAvatarChange}
+                    className="hidden"
                   />
+                </div>
+
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-[#131020] hover:bg-purple-600/20 border border-purple-500/35 text-xs font-semibold text-purple-200 transition-colors cursor-pointer"
+                  >
+                    Change Avatar
+                  </button>
+                  {avatarPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (avatarPreview.startsWith('blob:')) {
+                          URL.revokeObjectURL(avatarPreview);
+                        }
+                        setAvatarPreview(null);
+                        setAvatarFile(null);
+                        if (avatarInputRef.current) avatarInputRef.current.value = '';
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-white/10 text-xs font-medium text-zinc-400 hover:text-rose-300 transition-colors cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Primary Specialty Headline */}
+              <p className="text-[11px] text-zinc-500">
+                Recommended: Square PNG/JPG/WEBP for avatar and wide 16:5 image for background (max {MAX_IMAGE_SIZE_MB}MB).
+              </p>
+            </div>
+          </div>
+
+          {/* CARD 2: IDENTITY, HEADLINE, BIO & TECH STACK */}
+          <div className="settings-animate rounded-3xl bg-[#0d0b16] border border-white/[0.08] p-6 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-5">
+            <div className="border-b border-white/[0.06] pb-3">
+              <h2 className="text-base font-bold text-white">
+                Identity &amp; Tech Stack
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Shown on your Explore Developers card and public profile page.
+              </p>
+            </div>
+
+            {/* Display Name & Username */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                  Developer Specialty Headline
+                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                  Display Name <span className="text-purple-400">*</span>
                 </label>
                 <input
                   type="text"
-                  value={specialty}
-                  onChange={(e) => setSpecialty(e.target.value)}
-                  className="w-full rounded-xl bg-[#131020] border border-white/[0.08] px-3.5 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-purple-500/60 transition-colors"
+                  maxLength={60}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="e.g. Jainil Patel"
+                  className="w-full rounded-xl bg-[#131020] border border-white/[0.08] px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60 transition-colors"
                 />
               </div>
 
-              {/* Bio */}
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                  Collaboration Bio
-                </label>
-                <textarea
-                  rows={3}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  className="w-full rounded-xl bg-[#131020] border border-white/[0.08] p-3.5 text-xs sm:text-sm text-zinc-200 focus:outline-none focus:border-purple-500/60 transition-colors resize-none"
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-zinc-300">
+                    Username
+                  </label>
+                  <span className="text-[10px] text-zinc-500">Unique handle</span>
+                </div>
+                <input
+                  type="text"
+                  value={username ? `@${username.replace(/^@/, '')}` : ''}
+                  readOnly
+                  className="w-full rounded-xl bg-[#110e1c] border border-white/[0.06] px-3.5 py-2.5 text-xs sm:text-sm text-purple-300/80 font-mono cursor-not-allowed"
                 />
-              </div>
-
-              {/* Interactive Tech Stack Tags */}
-              <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-2">
-                  Primary Tech Stack (Used for Discovery Matching)
-                </label>
-
-                <div className="flex flex-wrap items-center gap-2 mb-3">
-                  {skills.map((skill) => (
-                    <span
-                      key={skill}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-purple-500/15 text-purple-200 border border-purple-500/35"
-                    >
-                      <Code2 className="w-3 h-3 text-purple-400" />
-                      <span>{skill}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSkill(skill)}
-                        className="text-purple-300/70 hover:text-white cursor-pointer"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-
-                {/* Add New Skill Pill */}
-                <div className="flex items-center gap-2 max-w-xs">
-                  <input
-                    type="text"
-                    value={newSkillInput}
-                    onChange={(e) => setNewSkillInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleAddSkill(e)}
-                    placeholder="Add skill (e.g. Socket.io, Zod)..."
-                    className="flex-1 rounded-xl bg-[#131020] border border-white/[0.08] px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddSkill}
-                    className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-purple-600 text-xs font-semibold text-white flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Save Footer */}
-              <div className="pt-3 border-t border-white/[0.06] flex justify-end">
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-500 via-purple-600 to-indigo-600 text-white font-semibold text-xs sm:text-sm shadow-[0_0_24px_rgba(168,85,247,0.55)] hover:brightness-110 flex items-center gap-2 transition-all cursor-pointer"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>Save Profile Changes</span>
-                </button>
               </div>
             </div>
-          </form>
-        )}
 
-        {/* =========================================================
-            SECTION 2: GITHUB & OCTOKIT WEBHOOK SYNC
-        ========================================================= */}
-        {activeSection === 'github' && (
-          <div className="space-y-5">
-            <div className="settings-card-block rounded-2xl bg-[#0d0b16] border border-white/[0.08] p-6 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-white">
-                      Octokit Automated Git Sync
-                    </h2>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                      Connected
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Automatically link GitHub commits and branch pushes to your
-                    DevPilot Task Board.
-                  </p>
-                </div>
+            {/* Developer Specialty Headline */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-zinc-300">
+                  Developer Specialty Headline
+                </label>
+                <span className="text-[11px] text-zinc-500">
+                  {headline.length}/120
+                </span>
+              </div>
+              <input
+                type="text"
+                maxLength={120}
+                value={headline}
+                onChange={(e) => setHeadline(e.target.value)}
+                placeholder="e.g. Full-Stack TypeScript, Spring Boot & Cloud Engineer"
+                className="w-full rounded-xl bg-[#131020] border border-white/[0.08] px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60 transition-colors"
+              />
+            </div>
 
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono text-purple-300 bg-purple-500/10 border border-purple-500/30 px-3 py-1.5 rounded-xl">
-                    github.com/johncarraher
-                  </span>
-                </div>
+            {/* Bio */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-zinc-300">
+                  Bio
+                </label>
+                <span className="text-[11px] text-zinc-500">{bio.length}/500</span>
+              </div>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="Tell other developers what you build and enjoy working on..."
+                className="w-full rounded-xl bg-[#131020] border border-white/[0.08] p-3.5 text-xs sm:text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500/60 transition-colors resize-none"
+              />
+            </div>
+
+            {/* Tech Stack Tags */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-xs font-semibold text-zinc-300">
+                  Tech Stack
+                </label>
+                <span className="text-[11px] text-zinc-500">
+                  {techStack.length}/{MAX_TECH_STACK}
+                </span>
               </div>
 
-              {/* Webhook Signing Secret Box */}
-              <div className="p-4 rounded-xl bg-[#131020] border border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold text-white">
-                    Octokit Webhook Signing Secret
-                  </div>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
-                    Used to verify automated commit payloads from your repositories.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleCopyWebhookSecret}
-                  className="px-3.5 py-2 rounded-xl bg-[#0b0914] border border-white/10 hover:border-purple-500/50 text-xs font-mono text-zinc-200 flex items-center gap-2 transition-colors cursor-pointer shrink-0"
-                >
-                  <span>whsec_devpilot_••••••e7d1</span>
-                  {webhookSecretCopied ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 text-zinc-400" />
-                  )}
-                </button>
-              </div>
-
-              {/* Connected Repositories List */}
-              <div className="space-y-3">
-                <div className="text-xs font-bold text-zinc-300">
-                  Repository Commit Auto-Sync
-                </div>
-
-                {repos.map((repo) => (
-                  <div
-                    key={repo.id}
-                    className="p-3.5 rounded-xl bg-[#131020] border border-white/[0.05] flex items-center justify-between gap-3"
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                {techStack.map((skill) => (
+                  <span
+                    key={skill}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-purple-500/15 text-purple-200 border border-purple-500/35"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs sm:text-sm font-bold text-white truncate">
-                          {repo.name}
-                        </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-purple-950/60 text-purple-300 border border-purple-500/25">
-                          <GitBranch className="w-2.5 h-2.5" />
-                          {repo.branch}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
-                        Last webhook payload: {repo.lastSynced}
-                      </p>
-                    </div>
-
+                    <Code2 className="w-3 h-3 text-purple-400" />
+                    <span>{skill}</span>
                     <button
                       type="button"
-                      onClick={() => handleToggleRepoSync(repo.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
-                        repo.autoSyncCommits
-                          ? 'bg-purple-600/25 text-purple-200 border-purple-500/50'
-                          : 'bg-zinc-900 text-zinc-400 border-white/10'
-                      }`}
+                      onClick={() => handleRemoveSkill(skill)}
+                      aria-label={`Remove ${skill}`}
+                      className="text-purple-300/70 hover:text-white cursor-pointer"
                     >
-                      {repo.autoSyncCommits ? 'Sync Active' : 'Paused'}
+                      <X className="w-3 h-3" />
                     </button>
-                  </div>
+                  </span>
                 ))}
               </div>
 
-              {/* Auto-move task on PR merge toggle */}
-              <div className="pt-2 flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-semibold text-white">
-                    Auto-Advance Task Card on PR Merge
-                  </div>
-                  <p className="text-[11px] text-zinc-400">
-                    Automatically move linked DP-XXX tasks to &ldquo;Review &amp;
-                    Done&rdquo; when a pull request merges.
-                  </p>
-                </div>
+              <div className="flex items-center gap-2 max-w-sm">
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={newSkillInput}
+                  onChange={(e) => setNewSkillInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddSkill();
+                    }
+                  }}
+                  placeholder="Add tech (e.g. Docker, PostgreSQL, AWS)..."
+                  className="flex-1 rounded-xl bg-[#131020] border border-white/[0.08] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500/60"
+                />
                 <button
                   type="button"
-                  onClick={() => setPrAutoLink(!prAutoLink)}
-                  className={`w-11 h-6 rounded-full p-1 transition-colors cursor-pointer ${
-                    prAutoLink ? 'bg-purple-600' : 'bg-zinc-800'
-                  }`}
+                  onClick={handleAddSkill}
+                  className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-purple-600 text-xs font-semibold text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
                 >
-                  <div
-                    className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                      prAutoLink ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add</span>
                 </button>
               </div>
             </div>
           </div>
-        )}
 
-        {/* =========================================================
-            SECTION 3: SECURITY, PASSWORD & E2E ENCRYPTION KEYS
-        ========================================================= */}
-        {activeSection === 'security' && (
-          <div className="space-y-5">
-            {/* E2E Encryption Keypair Card */}
-            <div className="settings-card-block rounded-2xl bg-[#0d0b16] border border-purple-500/35 p-6 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-purple-600/20 border border-purple-400/50 flex items-center justify-center text-purple-300 shadow-[0_0_20px_rgba(168,85,247,0.4)]">
-                    <Key className="w-5 h-5" />
+          {/* CARD 3: RESUME UPLOAD / REPLACE */}
+          <div className="settings-animate rounded-3xl bg-[#0d0b16] border border-white/[0.08] p-6 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-4">
+            <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-purple-400" />
+                  <span>Developer Resume (PDF)</span>
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Visible on your public profile when other developers inspect your profile.
+                </p>
+              </div>
+            </div>
+
+            {resumeUrl ? (
+              <div className="p-4 rounded-2xl bg-[#131020] border border-purple-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-purple-600/20 border border-purple-500/40 flex items-center justify-center text-purple-300 shrink-0">
+                    <FileText className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-white">
-                      End-to-End Partner Chat Keypair
-                    </h2>
-                    <p className="text-xs text-zinc-400">
-                      Cryptographic identity used for WhatsApp-style E2E partner
-                      threads.
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                      {resumeFileName || 'Resume.pdf'}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      {resumeFile
+                        ? `${(resumeFile.size / 1024 / 1024).toFixed(2)} MB · Ready to upload`
+                        : 'PDF attached to your public profile'}
                     </p>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleRotateE2EKey}
-                  disabled={isRotatingKey}
-                  className="px-3.5 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-xs font-semibold text-purple-200 flex items-center gap-2 transition-colors cursor-pointer self-start sm:self-center"
-                >
-                  <RefreshCw className="rotate-key-icon w-3.5 h-3.5" />
-                  <span>{isRotatingKey ? 'Rotating...' : 'Rotate E2E Key'}</span>
-                </button>
-              </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={resumeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-purple-400" />
+                    <span>Preview</span>
+                  </a>
 
-              <div className="p-3.5 rounded-xl bg-[#131020] border border-white/[0.06] flex items-center justify-between text-xs font-mono">
-                <span className="text-zinc-400">Active Key Fingerprint:</span>
-                <span className="text-emerald-300 font-semibold">
-                  {e2eFingerprint}
-                </span>
-              </div>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => resumeInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/40 text-xs font-semibold text-purple-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Replace</span>
+                  </button>
 
-            {/* Password Update Form */}
-            <form
-              onSubmit={handleSaveSettings}
-              className="settings-card-block rounded-2xl bg-[#0d0b16] border border-white/[0.08] p-6 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-4"
-            >
-              <h2 className="text-base font-bold text-white">
-                Update Password
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Current Password
-                  </label>
-                  <input
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-xl bg-[#131020] border border-white/[0.08] px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-purple-500/60"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    New Password
-                  </label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-xl bg-[#131020] border border-white/[0.08] px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-purple-500/60"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Re-enter New Password
-                  </label>
-                  <input
-                    type="password"
-                    value={confirmNewPassword}
-                    onChange={(e) => setConfirmNewPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-xl bg-[#131020] border border-white/[0.08] px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-purple-500/60"
-                  />
+                  <button
+                    type="button"
+                    onClick={handleRemoveResume}
+                    className="p-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 transition-colors cursor-pointer"
+                    title="Remove resume"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-xs font-semibold text-white shadow-[0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 cursor-pointer"
-                >
-                  Update Password
-                </button>
-              </div>
-            </form>
-
-            {/* Active JWT Sessions */}
-            <div className="settings-card-block rounded-2xl bg-[#0d0b16] border border-white/[0.08] p-6 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-3">
-              <h2 className="text-base font-bold text-white">
-                Active Device Sessions
-              </h2>
-
-              {sessions.map((sess) => (
-                <div
-                  key={sess.id}
-                  className="p-3.5 rounded-xl bg-[#131020] border border-white/[0.05] flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <Laptop className="w-4 h-4 text-purple-400 shrink-0" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-white">
-                          {sess.device}
-                        </span>
-                        {sess.isCurrent && (
-                          <span className="px-2 py-0.2 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                            Current
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-zinc-400">
-                        {sess.location} • {sess.ip} • {sess.lastActive}
-                      </p>
-                    </div>
-                  </div>
-
-                  {!sess.isCurrent && (
-                    <button
-                      type="button"
-                      onClick={() => handleRevokeSession(sess.id)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/30 hover:bg-rose-500/20 text-xs font-medium cursor-pointer"
-                    >
-                      Revoke
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* =========================================================
-            SECTION 4: WORKSPACE NOTIFICATIONS
-        ========================================================= */}
-        {activeSection === 'notifications' && (
-          <div className="settings-card-block rounded-2xl bg-[#0d0b16] border border-white/[0.08] p-6 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-4">
-            <h2 className="text-base font-bold text-white border-b border-white/[0.06] pb-3">
-              Real-Time Collaboration Alerts
-            </h2>
-
-            {[
-              {
-                title: 'Incoming Project Join Requests',
-                desc: 'Notify immediately when a developer requests to join your repository.',
-                enabled: notifyJoinRequests,
-                toggle: () => setNotifyJoinRequests(!notifyJoinRequests),
-              },
-              {
-                title: 'Partner Collaboration Invites',
-                desc: 'Notify when another project owner invites your @username to collaborate.',
-                enabled: notifyProjectInvites,
-                toggle: () => setNotifyProjectInvites(!notifyProjectInvites),
-              },
-              {
-                title: 'Encrypted Partner Chat Messages',
-                desc: 'Show unread badges and sound alerts for E2E direct and room messages.',
-                enabled: notifyEncryptedChats,
-                toggle: () => setNotifyEncryptedChats(!notifyEncryptedChats),
-              },
-              {
-                title: 'Octokit Automated Commit Pushes',
-                desc: 'Show toast alerts when a partner pushes commits to an active sprint branch.',
-                enabled: notifyGitCommits,
-                toggle: () => setNotifyGitCommits(!notifyGitCommits),
-              },
-            ].map((item) => (
-              <div
-                key={item.title}
-                className="p-4 rounded-xl bg-[#131020] border border-white/[0.05] flex items-center justify-between gap-4"
+            ) : (
+              <button
+                type="button"
+                onClick={() => resumeInputRef.current?.click()}
+                className="w-full rounded-2xl border-2 border-dashed border-purple-500/35 hover:border-purple-400 bg-[#131020]/70 hover:bg-[#161226] p-8 flex flex-col items-center justify-center text-center transition-colors cursor-pointer"
               >
-                <div>
-                  <div className="text-xs sm:text-sm font-bold text-white">
-                    {item.title}
-                  </div>
-                  <p className="text-xs text-zinc-400 mt-0.5">{item.desc}</p>
+                <div className="w-11 h-11 rounded-2xl bg-purple-500/15 border border-purple-500/35 flex items-center justify-center text-purple-300 mb-3">
+                  <Upload className="w-5 h-5" />
                 </div>
+                <p className="text-xs sm:text-sm font-semibold text-white">
+                  Click to upload your resume (PDF)
+                </p>
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  PDF format only · Max {MAX_RESUME_SIZE_MB}MB
+                </p>
+              </button>
+            )}
 
-                <button
-                  type="button"
-                  onClick={item.toggle}
-                  className={`w-11 h-6 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
-                    item.enabled ? 'bg-purple-600' : 'bg-zinc-800'
-                  }`}
-                >
-                  <div
-                    className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                      item.enabled ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            ))}
+            <input
+              ref={resumeInputRef}
+              type="file"
+              accept="application/pdf"
+              onChange={handleResumeChange}
+              className="hidden"
+            />
+
+            {/* Save Profile Submit Button */}
+            <div className="pt-4 border-t border-white/[0.06] flex justify-end">
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-500 via-purple-600 to-indigo-600 text-white font-semibold text-xs sm:text-sm shadow-[0_0_24px_rgba(168,85,247,0.55)] hover:brightness-110 inline-flex items-center gap-2 transition-all cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>Save Profile Changes</span>
+              </button>
+            </div>
           </div>
-        )}
+        </form>
       </div>
 
-      {/* =========================================================
-          RIGHT COLUMN (4 Cols): LIVE DISCOVERY CARD PREVIEW
-      ========================================================= */}
-      <div className="xl:col-span-4 space-y-5">
-        {/* WIDGET 1: Live Discovery Profile Preview */}
-        <div className="settings-right-widget rounded-2xl bg-[#0d0b16] border border-purple-500/40 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-4">
+      {/* RIGHT COLUMN (4 Cols): LIVE PROFILE CARD PREVIEW */}
+      <div className="xl:col-span-4 xl:sticky xl:top-24">
+        <div className="settings-animate rounded-3xl bg-[#0d0b16] border border-purple-500/35 p-5 shadow-[0_12px_36px_rgba(0,0,0,0.45)] space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-purple-400" />
-              <span>Live Discovery Preview</span>
+              <span>Live Profile Preview</span>
             </h2>
             <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-300">
-              Public Card
+              Explore Card
             </span>
           </div>
-          <p className="text-xs text-zinc-400">
-            How other developers see you in Project Discovery:
-          </p>
 
-          {/* Simulated Developer Discovery Card */}
-          <div className="p-4 rounded-2xl bg-[#131020] border border-purple-500/30 space-y-3.5 shadow-inner">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="relative shrink-0">
-                  <img
-                    src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80"
-                    alt={displayName}
-                    className="w-11 h-11 rounded-full object-cover border border-purple-500/50"
-                  />
-                  <span
-                    className={`absolute bottom-0 right-0 w-3 h-3 rounded-full ring-2 ring-[#131020] ${
-                      openToInvites ? 'bg-emerald-400' : 'bg-zinc-500'
-                    }`}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-white truncate">
-                    {displayName || 'Developer Name'}
-                  </div>
-                  <div className="text-xs font-mono text-purple-300 truncate">
-                    {username || '@username'}
-                  </div>
-                </div>
+          {/* Card Preview Matching ExploreDevelopersPage */}
+          <div className="rounded-2xl bg-[#110e1c] border border-white/[0.08] overflow-hidden">
+            {/* Cover */}
+            <div className="relative h-24 bg-gradient-to-r from-purple-700/40 via-fuchsia-600/25 to-indigo-700/35 border-b border-white/[0.06]">
+              {coverPreview && (
+                <img
+                  src={coverPreview}
+                  alt="Cover preview"
+                  className="w-full h-full object-cover"
+                />
+              )}
+            </div>
+
+            <div className="px-5 pb-5">
+              {/* Avatar */}
+              <div className="-mt-8 mb-3 inline-block p-0.5 rounded-full bg-gradient-to-tr from-purple-500 via-fuchsia-500 to-indigo-500 shadow-[0_0_18px_rgba(168,85,247,0.45)]">
+                <UserAvatar
+                  src={avatarPreview}
+                  name={displayName || username || 'Developer'}
+                  size="md"
+                  className="w-14 h-14 text-base ring-[#110e1c]"
+                />
               </div>
 
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-purple-600/25 text-purple-200 border border-purple-500/40 shrink-0">
-                98% Match
-              </span>
-            </div>
+              <h3 className="text-base font-bold text-white truncate">
+                {displayName || 'Your Display Name'}
+              </h3>
+              <p className="text-xs font-mono text-purple-300 truncate">
+                @{username ? username.replace(/^@/, '') : 'username'}
+              </p>
 
-            <div className="text-xs font-medium text-zinc-200">
-              {specialty}
-            </div>
+              <p className="text-xs font-medium text-zinc-200 mt-2.5">
+                {headline || 'Add your developer specialty headline'}
+              </p>
+              <p className="text-[11px] text-zinc-400 mt-1 line-clamp-3 leading-relaxed">
+                {bio || 'Your developer bio will appear here.'}
+              </p>
 
-            <p className="text-[11px] text-zinc-400 line-clamp-2 leading-relaxed">
-              {bio}
-            </p>
+              {/* Tech Stack */}
+              <div className="flex flex-wrap gap-1.5 mt-4">
+                {techStack.slice(0, 6).map((skill) => (
+                  <span
+                    key={skill}
+                    className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-purple-500/15 text-purple-200 border border-purple-500/25"
+                  >
+                    {skill}
+                  </span>
+                ))}
+                {techStack.length > 6 && (
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white/[0.05] text-zinc-400">
+                    +{techStack.length - 6}
+                  </span>
+                )}
+              </div>
 
-            {/* Skills Preview */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {skills.map((skill) => (
-                <span
-                  key={skill}
-                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#0b0914] text-zinc-300 border border-white/[0.06]"
-                >
-                  {skill}
+              {/* Footer: Projects Count & Resume Status */}
+              <div className="mt-4 pt-3.5 border-t border-white/[0.06] flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200">
+                  <FolderGit2 className="w-3.5 h-3.5 text-purple-400" />
+                  <span>{projectsCount} Projects</span>
                 </span>
-              ))}
-            </div>
-          </div>
-        </div>
 
-        {/* WIDGET 2: Account Verification & Security Status */}
-        <div className="settings-right-widget rounded-2xl bg-[#0d0b16] border border-white/[0.08] p-5 shadow-[0_10px_30px_rgba(0,0,0,0.45)] space-y-3.5">
-          <div className="flex items-center gap-2 text-sm font-bold text-white">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Verification &amp; Trust Status</span>
-          </div>
-
-          <div className="space-y-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-[#131020] border border-white/[0.05] flex items-center justify-between">
-              <span className="text-zinc-300">Email Token Verification</span>
-              <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                <Check className="w-3.5 h-3.5" />
-                Verified
-              </span>
-            </div>
-
-            <div className="p-3 rounded-xl bg-[#131020] border border-white/[0.05] flex items-center justify-between">
-              <span className="text-zinc-300">E2E Chat Encryption</span>
-              <span className="text-emerald-400 font-semibold">Active</span>
-            </div>
-
-            <div className="p-3 rounded-xl bg-[#131020] border border-white/[0.05] flex items-center justify-between">
-              <span className="text-zinc-300">Octokit Webhook Status</span>
-              <span className="text-purple-300 font-semibold">
-                {repos.filter((r) => r.autoSyncCommits).length}/{repos.length} Repos
-              </span>
+                {resumeUrl ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <FileText className="w-3 h-3" />
+                    Resume Ready
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-zinc-500">No resume yet</span>
+                )}
+              </div>
             </div>
           </div>
         </div>

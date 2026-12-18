@@ -3,16 +3,17 @@ import { lowercase } from "zod";
 import { required } from "zod/mini";
 
 const userSchema = new mongoose.Schema({
-    // avatar:{
-    //     type:{
-    //         url: String,
-    //         localPath: String,
-    //     },
-    //     default:{
-    //         url: String,
-    //         localPath: String,
-    //     }
-    // },
+    avatar:{
+        key: {
+            type: String,
+            default: "AVATAR/default.jpg",
+        },
+        updatedAt: {
+            type: Date,
+            default: null,
+        }
+    },
+    
     username:{
         type: String,
         required: true,
