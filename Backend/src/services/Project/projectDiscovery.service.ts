@@ -23,7 +23,7 @@ export async function getPublicProjects(input: z.infer<typeof publicProjectQuery
     }
 
     const projects = await Project.find(filter)
-        .populate("ownerId", "username email") // Populate owner info so developers see who owns it
+        .populate("ownerId", "username email avatar") // Populate owner info so developers see who owns it
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)

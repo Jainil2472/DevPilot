@@ -21,3 +21,5 @@ export function useSearchUsers(query: string, limit = 8) {
     refetchOnWindowFocus: false,
   });
 }
+
+

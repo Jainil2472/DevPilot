@@ -1,5 +1,6 @@
+// src/components/layout/Sidebar.tsx
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid,
   MessageSquare,
@@ -12,14 +13,17 @@ import {
   Users,
 } from 'lucide-react';
 import DevPilotLogo from '../ui/DevPilotLogo';
+import { UserAvatar } from '../ui/userAvatar';
 import { useLogout } from '#/hooks/Auth/useAuth';
+import { useUserProfile } from '#/hooks/user/useProfileMutations';
+import type { UserProfileData } from '#/types/user.types';
 
 export interface SidebarProps {
   pendingRequestsCount?: number;
   unreadChatsCount?: number;
   userName?: string;
   userHandle?: string;
-  userAvatar?: string;
+  userAvatar?: string | null;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -33,14 +37,44 @@ interface NavItem {
   hasDot?: boolean;
 }
 
+interface SidebarUserRecord extends UserProfileData {
+  fullName?: string | null;
+  profile?: {
+    displayName?: string | null;
+    fullName?: string | null;
+  } | null;
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({
-  userName = 'John Carraher',
-  userHandle = '@johncarraher',
-  userAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80',
+  userName,
+  userHandle,
+  userAvatar,
   isMobileOpen = false,
   onCloseMobile,
 }) => {
+  const navigate = useNavigate();
   const { mutate: logout, isPending: isLoggingOut } = useLogout();
+  const { data: profileRes, isPending: isProfileLoading } = useUserProfile();
+
+  const userRecord = profileRes?.data as SidebarUserRecord | undefined;
+
+  const cleanUsername = (
+    userRecord?.username ??
+    userHandle?.replace(/^@+/, '') ??
+    ''
+  ).trim();
+
+  const resolvedName =
+    userRecord?.displayName?.trim() ||
+    userRecord?.profile?.displayName?.trim() ||
+    userRecord?.fullName?.trim() ||
+    userRecord?.profile?.fullName?.trim() ||
+    cleanUsername ||
+    userName?.trim() ||
+    'Developer';
+
+  const resolvedHandle = cleanUsername ? `@${cleanUsername}` : '';
+  const resolvedAvatar = userRecord?.avatarUrl ?? userAvatar ?? null;
 
   const navItems: NavItem[] = [
     { label: 'Projects Dashboard', path: '/dashboard', icon: LayoutGrid },
@@ -50,13 +84,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Settings', path: '/settings', icon: Settings },
   ];
 
-  const handleLogout = () => {
+  const handleLogout = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
     if (isLoggingOut) return;
     logout(undefined, {
       onSettled: () => {
         onCloseMobile?.();
       },
     });
+  };
+
+  const handleOpenSettings = () => {
+    navigate('/settings');
+    onCloseMobile?.();
   };
 
   return (
@@ -76,7 +116,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Top Brand Logo (Pinned) */}
         <div className="h-16 px-6 flex items-center justify-between border-b border-white/[0.06] shrink-0">
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-3 cursor-pointer group">
+            <div
+              onClick={() => {
+                navigate('/dashboard');
+                onCloseMobile?.();
+              }}
+              className="flex items-center gap-3 cursor-pointer group"
+            >
               <DevPilotLogo className="h-16 w-auto transition-transform duration-300 group-hover:scale-105" />
             </div>
           </div>
@@ -159,24 +205,47 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Bottom User Profile & Logout (Always Pinned to Viewport Bottom) */}
         <div className="p-3.5 border-t border-white/[0.06] shrink-0">
-          <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#110e1c] border border-white/[0.06] hover:border-purple-500/30 transition-all">
+          <div
+            onClick={handleOpenSettings}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleOpenSettings();
+              }
+            }}
+            className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#110e1c] border border-white/[0.06] hover:border-purple-500/35 transition-all cursor-pointer"
+          >
             <div className="flex items-center gap-3 min-w-0">
               <div className="relative shrink-0">
-                <img
-                  src={userAvatar}
-                  alt={userName}
-                  className="w-9 h-9 rounded-full object-cover border border-purple-500/40"
+                <UserAvatar
+                  src={resolvedAvatar}
+                  name={resolvedName}
+                  size="sm"
+                  className="w-9 h-9 ring-[#110e1c]"
                 />
                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#110e1c]" />
               </div>
 
-              <div className="truncate">
-                <div className="text-xs font-semibold text-white truncate">
-                  {userName}
-                </div>
-                <div className="text-[11px] text-zinc-400 truncate">
-                  {userHandle}
-                </div>
+              <div className="min-w-0">
+                {isProfileLoading && !userName ? (
+                  <div className="space-y-1.5">
+                    <div className="h-3 w-20 rounded bg-white/10 animate-pulse" />
+                    <div className="h-2.5 w-14 rounded bg-white/5 animate-pulse" />
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-xs font-semibold text-white truncate">
+                      {resolvedName}
+                    </div>
+                    {resolvedHandle && (
+                      <div className="text-[11px] text-zinc-400 font-mono truncate">
+                        {resolvedHandle}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </div>
 
@@ -186,7 +255,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label="Log out"
               disabled={isLoggingOut}
               onClick={handleLogout}
-              className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoggingOut ? (
                 <Loader2 className="w-4 h-4 animate-spin text-rose-400" />

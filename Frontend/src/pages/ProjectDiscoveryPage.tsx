@@ -7,7 +7,6 @@ import {
   Globe,
   Clock,
   Send,
-  KanbanSquare,
   ChevronDown,
   Loader2,
   AlertCircle,
@@ -18,7 +17,7 @@ import {
   X,
   FolderGit2,
 } from "lucide-react";
-import { useCurrentUser } from "#/hooks/Auth/useAuth";
+import { useUserProfile } from "#/hooks/user/useProfileMutations";
 import { useProjectDiscoveryList } from "#/hooks/discovery/useProjectDiscovery";
 import {
   useSentJoinRequests,
@@ -34,6 +33,11 @@ import type {
 
 interface OutletContextType {
   globalSearch?: string;
+}
+
+interface ExtendedOwner extends DiscoveryProjectOwner {
+  displayName?: string | null;
+  fullName?: string | null;
 }
 
 const POPULAR_STACK_FILTERS = [
@@ -57,8 +61,8 @@ const STATUS_STYLES: Record<string, string> = {
 
 const getOwnerObj = (
   owner: DiscoveryProjectItem["ownerId"]
-): DiscoveryProjectOwner | null =>
-  typeof owner === "object" && owner !== null ? owner : null;
+): ExtendedOwner | null =>
+  typeof owner === "object" && owner !== null ? (owner as ExtendedOwner) : null;
 
 const getOwnerId = (owner: DiscoveryProjectItem["ownerId"]): string =>
   typeof owner === "string" ? owner : owner?._id ?? "";
@@ -102,10 +106,10 @@ const ProjectDiscoveryPage: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [rawSearch]);
 
-  // --- Current User ---
-  const { data: currentUserRes } = useCurrentUser();
-  const currentUserId =
-    (currentUserRes?.data as { _id?: string } | undefined)?._id ?? "";
+  // --- Current User Profile (GET /userProfile/profile) ---
+  const { data: userProfileRes } = useUserProfile();
+  const currentUserProfile = userProfileRes?.data;
+  const currentUserId = currentUserProfile?._id ?? "";
 
   // --- Discovery Infinite Query ---
   const {
@@ -139,7 +143,7 @@ const ProjectDiscoveryPage: React.FC = () => {
   // Flatten paginated discovery projects
   const projects = useMemo<DiscoveryProjectItem[]>(() => {
     const pages = discoveryData?.pages ?? [];
-    return pages.flatMap((page:any) => page?.projects ?? []);
+    return pages.flatMap((page: any) => page?.projects ?? []);
   }, [discoveryData]);
 
   const latestPagination = useMemo(() => {
@@ -154,7 +158,9 @@ const ProjectDiscoveryPage: React.FC = () => {
     if (selectedTech === "All") return projects;
     const needle = selectedTech.toLowerCase();
     return projects.filter((project) =>
-      (project.techStack ?? []).some((tech:any) => tech.toLowerCase() === needle)
+      (project.techStack ?? []).some(
+        (tech: string) => tech.toLowerCase() === needle
+      )
     );
   }, [projects, selectedTech]);
 
@@ -366,6 +372,21 @@ const ProjectDiscoveryPage: React.FC = () => {
             const owner = getOwnerObj(project.ownerId);
             const ownerId = getOwnerId(project.ownerId);
             const isOwner = Boolean(currentUserId) && ownerId === currentUserId;
+
+            // Use live userProfile data when the project belongs to the signed-in user
+            const ownerUsername =
+              owner?.username ||
+              (isOwner ? currentUserProfile?.username : "") ||
+              "developer";
+            const ownerDisplayName =
+              owner?.displayName ||
+              owner?.fullName ||
+              (isOwner ? currentUserProfile?.displayName : "") ||
+              ownerUsername;
+            const ownerAvatarUrl = isOwner
+              ? currentUserProfile?.avatarUrl ?? owner?.avatarUrl ?? null
+              : owner?.avatarUrl ?? null;
+
             const pendingRequestId = pendingRequestByProjectId.get(project._id);
             const isCancellingThis =
               cancelJoinMutation.isPending &&
@@ -415,7 +436,7 @@ const ProjectDiscoveryPage: React.FC = () => {
 
                   {/* Tech Stack Tags */}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    {visibleTech.map((tech:any) => (
+                    {visibleTech.map((tech: string) => (
                       <span
                         key={tech}
                         className="px-2.5 py-0.5 rounded-lg text-[11px] font-semibold bg-purple-500/15 text-purple-200 border border-purple-500/30"
@@ -437,17 +458,21 @@ const ProjectDiscoveryPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        if (owner?.username) navigate(`/u/${owner.username}`);
+                        if (isOwner) {
+                          navigate("/settings");
+                        } else if (owner?.username) {
+                          navigate(`/u/${owner.username}`);
+                        }
                       }}
                       className="flex items-center gap-2 min-w-0 hover:opacity-90 cursor-pointer text-left"
                     >
                       <UserAvatar
-                        src={owner?.avatarUrl}
-                        name={owner?.username || "Owner"}
+                        src={ownerAvatarUrl}
+                        name={ownerDisplayName}
                         size="xs"
                       />
                       <span className="text-xs font-semibold text-zinc-200 truncate">
-                        @{owner?.username || "developer"}
+                        @{ownerUsername}
                       </span>
                     </button>
 
@@ -459,8 +484,6 @@ const ProjectDiscoveryPage: React.FC = () => {
 
                   {/* Action Buttons */}
                   <div className="flex items-center gap-2">
-                   
-
                     {isOwner ? (
                       <span className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-300 border border-purple-500/30 inline-flex items-center justify-center gap-1.5">
                         <Crown className="w-3.5 h-3.5" />
@@ -481,7 +504,9 @@ const ProjectDiscoveryPage: React.FC = () => {
                           <Ban className="w-3.5 h-3.5" />
                         )}
                         <span>
-                          {isCancellingThis ? "Cancelling..." : "Pending · Cancel"}
+                          {isCancellingThis
+                            ? "Cancelling..."
+                            : "Pending · Cancel"}
                         </span>
                       </button>
                     ) : (
@@ -509,11 +534,14 @@ const ProjectDiscoveryPage: React.FC = () => {
       {!isDiscoveryLoading && !isDiscoveryError && projects.length > 0 && (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 text-xs text-zinc-400">
           <span>
-            Showing <strong className="text-white">{filteredProjects.length}</strong>{" "}
-            of <strong className="text-white">{totalProjects}</strong> public projects
+            Showing{" "}
+            <strong className="text-white">{filteredProjects.length}</strong> of{" "}
+            <strong className="text-white">{totalProjects}</strong> public
+            projects
             {latestPagination && latestPagination.totalPages > 1 && (
               <span className="text-zinc-500 ml-1.5">
-                (Page {latestPagination.currentPage} of {latestPagination.totalPages})
+                (Page {latestPagination.currentPage} of{" "}
+                {latestPagination.totalPages})
               </span>
             )}
           </span>
